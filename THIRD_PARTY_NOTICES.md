@@ -13,7 +13,7 @@ Shoals includes the following third-party software. Their licence texts are in t
 | OpenDyslexic font (embedded) | Abbie Gonzalez | SIL Open Font License 1.1 | `licenses/OFL-OpenDyslexic.txt` |
 | Rajdhani font (embedded) | Indian Type Foundry | SIL Open Font License 1.1 | `licenses/OFL-Rajdhani.txt` |
 
-## Inspiration
+## Inspirations
 
 Shoals is inspired by the ideas and controls of GR-Motion 1.0, a Max for Live device by
 Andreas Tegnander (andreastegnander.com). It is an independent implementation: no code,

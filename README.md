@@ -84,6 +84,10 @@ OpenDyslexic, UI size 100-150 %, reduced motion, hints bar, full keyboard contro
 Delete to reset, M for MIDI learn, `[` `]` to step sounds, F / Shift+F to freeze, Ctrl+1-7 for
 pages), and screen-reader titles and descriptions for every control.
 
-## Licence
+## License
 
-GNU Affero General Public License v3 (see `LICENSE`). Third-party notices: `THIRD_PARTY_NOTICES.md`.
+© 2026 Antoine Boucherikha (Life Pass Filter). Shoals is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License, version 3 (see `LICENSE`). It comes with no warranty.
+
+It is built with JUCE (used under AGPLv3) and other open-source components listed in `THIRD_PARTY_NOTICES.md`.
+Every release zip includes these files.
