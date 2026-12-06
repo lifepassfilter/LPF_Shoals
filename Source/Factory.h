@@ -1,10 +1,10 @@
-// GR Motion (Life Pass Filter) — factory sounds. Original settings, grouped by family.
+// Shoals (Life Pass Filter) — factory sounds. Original settings, grouped by family.
 #pragma once
 
 #include "Library.h"
 #include <functional>
 
-namespace grm
+namespace shoals
 {
 struct FactoryBank { juce::String name; std::vector<Cell> cells; };
 
@@ -204,4 +204,4 @@ inline std::vector<FactoryBank> buildFactory (const Sound& base)
 
     return banks;
 }
-} // namespace grm
+} // namespace shoals

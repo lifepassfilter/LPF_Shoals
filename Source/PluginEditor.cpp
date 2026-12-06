@@ -1,19 +1,19 @@
-// GR Motion (Life Pass Filter) — editor. Widgets shared with Facet / Sediments, views of its own.
+// Shoals (Life Pass Filter) — editor. Widgets shared with Facet / Sediments, views of its own.
 #include "PluginEditor.h"
 
-using namespace grmui;
+using namespace shoalsui;
 
 namespace
 {
     const Theme& themeOf (juce::Component& c)
     {
-        if (auto* l = dynamic_cast<grmui::LookAndFeel*> (&c.getLookAndFeel())) return l->theme();
+        if (auto* l = dynamic_cast<shoalsui::LookAndFeel*> (&c.getLookAndFeel())) return l->theme();
         static Theme fallback = Settings().makeTheme();
         return fallback;
     }
     Settings* settingsOf (juce::Component& c)
     {
-        if (auto* l = dynamic_cast<grmui::LookAndFeel*> (&c.getLookAndFeel())) return &l->settings;
+        if (auto* l = dynamic_cast<shoalsui::LookAndFeel*> (&c.getLookAndFeel())) return &l->settings;
         return nullptr;
     }
     juce::Font bodyFont (juce::Component& c, float h, bool bold = false)
@@ -256,7 +256,7 @@ bool Knob::S::keyPressed (const juce::KeyPress& k)
     return true;
 }
 
-Knob::Knob (GRMotionProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y, bool isCompact)
+Knob::Knob (ShoalsProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y, bool isCompact)
     : Control (paramID, label, a11y), proc (p), compact (isCompact)
 {
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -375,7 +375,7 @@ void Action::paint (juce::Graphics& g)
 }
 
 //------------------------------------------------------------------------------
-Choice::Choice (GRMotionProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y)
+Choice::Choice (ShoalsProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y)
     : Control (paramID, label, a11y)
 {
     if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (p.apvts.getParameter (paramID)))
@@ -402,7 +402,7 @@ void Choice::paint (juce::Graphics& g)
     g.drawFittedText (labelText, getLocalBounds().removeFromTop (19), juce::Justification::centred, 1, 0.8f);
 }
 
-Toggle::Toggle (GRMotionProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y)
+Toggle::Toggle (ShoalsProcessor& p, const juce::String& paramID, const juce::String& label, const juce::String& a11y)
     : Control (paramID, label, a11y)
 {
     btn.setClickingTogglesState (true);
@@ -495,14 +495,14 @@ namespace
         return juce::Colour::fromHSV (std::fmod (h + 0.085f * (float) k, 1.0f), juce::jmin (0.85f, t.value.getSaturation()),
                                       t.light ? 0.62f : 0.98f, 1.0f);
     }
-    float paramVal (GRMotionProcessor& p, const juce::String& id) { return p.getParam (id); }
+    float paramVal (ShoalsProcessor& p, const juce::String& id) { return p.getParam (id); }
     juce::String sId (int k, const char* f) { return "s" + juce::String (k + 1) + "_" + f; }
 }
 
 //==============================================================================
 // XY pad
 //==============================================================================
-XYPad::XYPad (GRMotionProcessor& p)
+XYPad::XYPad (ShoalsProcessor& p)
     : proc (p), px (*p.apvts.getParameter ("padX")), py (*p.apvts.getParameter ("padY"))
 {
     setTitle ("XY pad");
@@ -644,7 +644,7 @@ void XYPad::paint (juce::Graphics& g)
 //==============================================================================
 // Map
 //==============================================================================
-MapView::MapView (GRMotionProcessor& p) : proc (p)
+MapView::MapView (ShoalsProcessor& p) : proc (p)
 {
     setTitle ("Map");
     setDescription (describe ("map"));
@@ -678,7 +678,7 @@ void MapView::timerCallback()
 
 juce::Rectangle<float> MapView::laneArea (int k) const
 {
-    const float h = lanes.getHeight() / (float) grm::kStreams;
+    const float h = lanes.getHeight() / (float) shoals::kStreams;
     return { lanes.getX() + 20.0f, lanes.getY() + h * (float) k, lanes.getWidth() - 20.0f - 78.0f, h - 2.0f };
 }
 float  MapView::xFor (double frac) const { const auto a = laneArea (0); return a.getX() + (float) ((frac - viewStart) / viewLen) * a.getWidth(); }
@@ -686,7 +686,7 @@ double MapView::fracFor (float x) const  { const auto a = laneArea (0); return v
 
 int MapView::hit (juce::Point<float> pt, int& part) const
 {
-    const int n = (int) paramVal (const_cast<GRMotionProcessor&> (proc), "streams");
+    const int n = (int) paramVal (const_cast<ShoalsProcessor&> (proc), "streams");
     for (int k = 0; k < n; ++k)
     {
         const auto lane = laneArea (k);
@@ -847,7 +847,7 @@ void MapView::paint (juce::Graphics& g)
 
     const int n = (int) paramVal (proc, "streams");
     const double w = juce::jmax (1.0e-6, viewLen);
-    for (int k = 0; k < grm::kStreams; ++k)
+    for (int k = 0; k < shoals::kStreams; ++k)
     {
         const auto lane = laneArea (k);
         const bool on = k < n;
@@ -883,7 +883,7 @@ void MapView::paint (juce::Graphics& g)
 
         // grains as they start (small ticks), the reading point (dot)
         g.setColour (col.withAlpha (0.8f));
-        for (int i = 0; i < grm::kMaxGrains; ++i)
+        for (int i = 0; i < shoals::kMaxGrains; ++i)
             if (proc.engine.viewGrainStream[(size_t) i].load() == k)
             {
                 const float gx = xFor (proc.engine.viewGrainPos[(size_t) i].load());
@@ -915,7 +915,7 @@ void MapView::paint (juce::Graphics& g)
 
     // playhead across the lanes
     const float phx = xFor (proc.engine.viewPlayhead.load());
-    const auto all = laneArea (0).getUnion (laneArea (grm::kStreams - 1));
+    const auto all = laneArea (0).getUnion (laneArea (shoals::kStreams - 1));
     if (phx >= all.getX() && phx <= all.getRight())
     {
         g.setColour (t.text.withAlpha (0.6f));
@@ -926,7 +926,7 @@ void MapView::paint (juce::Graphics& g)
 //==============================================================================
 // Space view
 //==============================================================================
-SpaceView::SpaceView (GRMotionProcessor& p) : proc (p)
+SpaceView::SpaceView (ShoalsProcessor& p) : proc (p)
 {
     setTitle ("Space");
     setDescription (describe ("space"));
@@ -935,8 +935,8 @@ SpaceView::SpaceView (GRMotionProcessor& p) : proc (p)
 
 bool SpaceView::roomMode() const
 {
-    const int o = (int) std::lround (const_cast<GRMotionProcessor&> (proc).getParam ("output"));
-    return o != 0 && o != grm::kStemsChoice;
+    const int o = (int) std::lround (const_cast<ShoalsProcessor&> (proc).getParam ("output"));
+    return o != 0 && o != shoals::kStemsChoice;
 }
 
 void SpaceView::mouseEnter (const juce::MouseEvent&)
@@ -963,12 +963,12 @@ juce::Point<float> SpaceView::pointFor (float az, float el) const
 
 int SpaceView::streamAt (juce::Point<float> pt) const
 {
-    if (! roomMode() || (int) std::lround (const_cast<GRMotionProcessor&> (proc).getParam ("placeBy")) != grm::PlaceEachStream) return -1;
-    const int n = (int) const_cast<GRMotionProcessor&> (proc).getParam ("streams");
+    if (! roomMode() || (int) std::lround (const_cast<ShoalsProcessor&> (proc).getParam ("placeBy")) != shoals::PlaceEachStream) return -1;
+    const int n = (int) const_cast<ShoalsProcessor&> (proc).getParam ("streams");
     for (int k = 0; k < n; ++k)
     {
-        const float az = const_cast<GRMotionProcessor&> (proc).getParam (sId (k, "az"));
-        const float el = const_cast<GRMotionProcessor&> (proc).getParam (sId (k, "el"));
+        const float az = const_cast<ShoalsProcessor&> (proc).getParam (sId (k, "az"));
+        const float el = const_cast<ShoalsProcessor&> (proc).getParam (sId (k, "el"));
         if (pointFor (az, el).getDistanceFrom (pt) < 12.0f) return k;
     }
     return -1;
@@ -1010,7 +1010,7 @@ void SpaceView::paint (juce::Graphics& g)
     g.drawText ("SPACE", head, juce::Justification::centredLeft);
     g.setColour (t.dim);
     g.setFont (bodyFont (*this, 10.5f));
-    g.drawText (roomMode() ? juce::String (grm::outputNames()[(int) std::lround (proc.getParam ("output"))])
+    g.drawText (roomMode() ? juce::String (shoals::outputNames()[(int) std::lround (proc.getParam ("output"))])
                            : juce::String::fromUTF8 ("pan \xc2\xb7 level \xc2\xb7 line = motion, band = after Couple"),
                 head.withTrimmedLeft (58.0f), juce::Justification::centredRight);
     if (! proc.engine.hasSample.load())
@@ -1026,8 +1026,8 @@ void SpaceView::paintLanes (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto& t = themeOf (*this);
     const int n = (int) proc.getParam ("streams");
-    const float h = r.getHeight() / (float) grm::kStreams;
-    for (int k = 0; k < grm::kStreams; ++k)
+    const float h = r.getHeight() / (float) shoals::kStreams;
+    for (int k = 0; k < shoals::kStreams; ++k)
     {
         auto lane = juce::Rectangle<float> (r.getX(), r.getY() + h * (float) k, r.getWidth(), h - 3.0f);
         const bool on = k < n;
@@ -1079,7 +1079,7 @@ void SpaceView::paintRoom (juce::Graphics& g, juce::Rectangle<float>)
     g.drawText ("front", juce::Rectangle<float> (60.0f, 12.0f).withCentre (front.translated (0.0f, -15.0f)), juce::Justification::centred);
 
     // grains where they are heard: filled above ear level, hollow below
-    for (int i = 0; i < grm::kMaxGrains; ++i)
+    for (int i = 0; i < shoals::kMaxGrains; ++i)
     {
         const int k = proc.engine.viewGrainStream[(size_t) i].load();
         if (k < 0) continue;
@@ -1091,7 +1091,7 @@ void SpaceView::paintRoom (juce::Graphics& g, juce::Rectangle<float>)
     }
 
     // stream handles (draggable with Place by: Each stream)
-    const bool each = (int) std::lround (proc.getParam ("placeBy")) == grm::PlaceEachStream;
+    const bool each = (int) std::lround (proc.getParam ("placeBy")) == shoals::PlaceEachStream;
     const int n = (int) proc.getParam ("streams");
     for (int k = 0; k < n; ++k)
     {
@@ -1136,7 +1136,7 @@ void ShapeView::paint (juce::Graphics& g)
         for (int i = 0; i <= 64; ++i)
         {
             const float x = (float) i / 64.0f;
-            const auto pt = juce::Point<float> (r.getX() + x * r.getWidth(), r.getBottom() - grm::windowShape (x, shape) * r.getHeight());
+            const auto pt = juce::Point<float> (r.getX() + x * r.getWidth(), r.getBottom() - shoals::windowShape (x, shape) * r.getHeight());
             if (i == 0) p.startNewSubPath (pt); else p.lineTo (pt);
         }
         g.setColour (col);
@@ -1156,7 +1156,7 @@ void ShapeView::paint (juce::Graphics& g)
         const float s = juce::jlimit (0.0f, 1.0f, proc.getParam (sId (stream, "shape")) + all);
         draw (s, streamColour (t, stream), 2.0f);
         g.setColour (t.dim);
-        g.drawText ("window: " + grm::shapeName (s) + "  (" + juce::String (s, 2) + ")", title, juce::Justification::centredLeft);
+        g.drawText ("window: " + shoals::shapeName (s) + "  (" + juce::String (s, 2) + ")", title, juce::Justification::centredLeft);
     }
 }
 
@@ -1165,7 +1165,7 @@ void ShapeView::paint (juce::Graphics& g)
 //==============================================================================
 namespace { const char* rowFields[] = { "tone", "vol", "dens", "scan" }; const char* rowNames[] = { "Tone", "Volume", "Density", "Speed" }; }
 
-BarEditor::BarEditor (GRMotionProcessor& p) : proc (p)
+BarEditor::BarEditor (ShoalsProcessor& p) : proc (p)
 {
     setTitle ("Per stream bars");
     setDescription (describe ("bars"));
@@ -1214,13 +1214,13 @@ void BarEditor::focusGained (FocusChangeType)
 void BarEditor::mouseMove (const juce::MouseEvent& e)
 {
     const auto a = barsArea();
-    hover = juce::jlimit (0, grm::kStreams - 1, (int) ((e.position.x - a.getX()) / a.getWidth() * grm::kStreams));
+    hover = juce::jlimit (0, shoals::kStreams - 1, (int) ((e.position.x - a.getX()) / a.getWidth() * shoals::kStreams));
 }
 
 void BarEditor::drawAt (juce::Point<float> pt)
 {
     const auto a = barsArea();
-    const int k = juce::jlimit (0, grm::kStreams - 1, (int) ((pt.x - a.getX()) / a.getWidth() * grm::kStreams));
+    const int k = juce::jlimit (0, shoals::kStreams - 1, (int) ((pt.x - a.getX()) / a.getWidth() * shoals::kStreams));
     const float v = juce::jlimit (0.0f, 1.0f, 1.0f - (pt.y - a.getY()) / a.getHeight());
     if (auto* prm = proc.apvts.getParameter (paramFor (k)))
     {
@@ -1252,7 +1252,7 @@ bool BarEditor::keyPressed (const juce::KeyPress& key)
         if (auto* h = getAccessibilityHandler()) h->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
     };
     if (key.isKeyCode (juce::KeyPress::leftKey))  { selected = juce::jmax (0, selected - 1); hover = -1; if (auto* c = findParentComponentOfClass<Content>()) c->announce (readout()); return true; }
-    if (key.isKeyCode (juce::KeyPress::rightKey)) { selected = juce::jmin (grm::kStreams - 1, selected + 1); hover = -1; if (auto* c = findParentComponentOfClass<Content>()) c->announce (readout()); return true; }
+    if (key.isKeyCode (juce::KeyPress::rightKey)) { selected = juce::jmin (shoals::kStreams - 1, selected + 1); hover = -1; if (auto* c = findParentComponentOfClass<Content>()) c->announce (readout()); return true; }
     if (key.isKeyCode (juce::KeyPress::upKey))    { nudge (step, false); return true; }
     if (key.isKeyCode (juce::KeyPress::downKey))  { nudge (-step, false); return true; }
     if (key.isKeyCode (juce::KeyPress::deleteKey) || key.isKeyCode (juce::KeyPress::backspaceKey))
@@ -1270,14 +1270,14 @@ void BarEditor::paint (juce::Graphics& g)
     g.fillRect (getLocalBounds());
     const auto a = barsArea();
     const int n = (int) proc.getParam ("streams");
-    const float bw = a.getWidth() / (float) grm::kStreams;
+    const float bw = a.getWidth() / (float) shoals::kStreams;
     auto* prm0 = proc.apvts.getParameter (paramFor (0));
     const bool bipolar = prm0 != nullptr && prm0->getNormalisableRange().start < 0.0f;
     const float zero = bipolar && prm0 ? prm0->convertTo0to1 (0.0f) : 0.0f;
     const float zy = a.getBottom() - zero * a.getHeight();
     g.setColour (t.line);
     g.drawHorizontalLine ((int) zy, a.getX(), a.getRight());
-    for (int k = 0; k < grm::kStreams; ++k)
+    for (int k = 0; k < shoals::kStreams; ++k)
     {
         auto* prm = proc.apvts.getParameter (paramFor (k));
         if (prm == nullptr) continue;
@@ -1340,7 +1340,7 @@ void LfoTrace::paint (juce::Graphics& g)
 //==============================================================================
 // Banks
 //==============================================================================
-BanksPage::BanksPage (GRMotionProcessor& p) : proc (p)
+BanksPage::BanksPage (ShoalsProcessor& p) : proc (p)
 {
     setTitle ("Banks");
     setFocusContainerType (FocusContainerType::focusContainer);
@@ -1448,7 +1448,7 @@ BanksPage::BanksPage (GRMotionProcessor& p) : proc (p)
         }
         else
         {
-            if ((int) cells.size() >= grm::kCellsPerBank) { say ("This bank is full."); return; }
+            if ((int) cells.size() >= shoals::kCellsPerBank) { say ("This bank is full."); return; }
             lib.remember ("Paste");
             cells.push_back (*clipboard);
         }
@@ -1458,7 +1458,7 @@ BanksPage::BanksPage (GRMotionProcessor& p) : proc (p)
     {
         auto& lib = proc.library;
         const int row = cellList.getSelectedRow();
-        std::vector<grm::Cell>* cells = nullptr;
+        std::vector<shoals::Cell>* cells = nullptr;
         if (showingUser && bank < (int) lib.banks.size()) cells = &lib.banks[(size_t) bank].cells;
         else if (showingUser) cells = &lib.kept;
         if (cells == nullptr || row < 0 || row >= (int) cells->size()) { say ("Choose a User cell first."); return; }
@@ -1493,7 +1493,7 @@ BanksPage::BanksPage (GRMotionProcessor& p) : proc (p)
     setup (exportBtn, "Writes all your User banks to one file you choose, to back up or share.", [this]
     {
         chooser = std::make_unique<juce::FileChooser> ("Export User banks", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                                                                                .getChildFile ("GR Motion banks.json"), "*.json");
+                                                                                .getChildFile ("Shoals banks.json"), "*.json");
         juce::Component::SafePointer<BanksPage> safe (this);
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                                 | juce::FileBrowserComponent::warnAboutOverwriting, [safe] (const juce::FileChooser& fc)
@@ -1525,21 +1525,21 @@ int BanksPage::bankCount() const
     return (int) proc.library.banks.size() + 1;   // + Kept
 }
 
-const std::vector<grm::Cell>* BanksPage::cellsOf (int b) const
+const std::vector<shoals::Cell>* BanksPage::cellsOf (int b) const
 {
     if (! showingUser) return juce::isPositiveAndBelow (b, (int) proc.factory.size()) ? &proc.factory[(size_t) b].cells : nullptr;
     if (juce::isPositiveAndBelow (b, (int) proc.library.banks.size())) return &proc.library.banks[(size_t) b].cells;
     return &proc.library.kept;
 }
 
-const grm::Cell* BanksPage::chosenCell() const
+const shoals::Cell* BanksPage::chosenCell() const
 {
     const auto* cells = cellsOf (bank);
     const int row = cellList.getSelectedRow();
     return cells != nullptr && juce::isPositiveAndBelow (row, (int) cells->size()) ? &(*cells)[(size_t) row] : nullptr;
 }
 
-juce::String BanksPage::cornerLetterFor (const grm::Cell& c) const
+juce::String BanksPage::cornerLetterFor (const shoals::Cell& c) const
 {
     juce::String s;
     for (int k = 0; k < 4; ++k) if (proc.cornerNames[(size_t) k] == c.name) s << (char) ('A' + k);
@@ -1698,7 +1698,7 @@ void BanksPage::paint (juce::Graphics& g)
     g.setFont (bodyFont (*this, 11.5f));
     g.drawFittedText ("A " + proc.cornerNames[0] + "   B " + proc.cornerNames[1] + "\nC " + proc.cornerNames[2] + "   D " + proc.cornerNames[3],
                       gx, cornerBtns[0].getBottom() + 4, 480, 34, juce::Justification::topLeft, 2);
-    g.drawFittedText ("Your User banks live in one file shared by every GR Motion: " + proc.library.file().getFullPathName(),
+    g.drawFittedText ("Your User banks live in one file shared by every Shoals: " + proc.library.file().getFullPathName(),
                       gx + 260, cornerBtns[0].getY(), getWidth() - gx - 280, 34, juce::Justification::centredLeft, 2);
 }
 
@@ -1742,7 +1742,7 @@ DisplayPanel::DisplayPanel (Settings& s) : Panel ("DISPLAY & ACCESSIBILITY"), se
     closeBtn.setTitle ("Done");
     closeBtn.onClick = [this] { if (onClose) onClose(); };
     addAndMakeVisible (closeBtn);
-    setDescription ("Display settings apply to every GR Motion window and are remembered.");
+    setDescription ("Display settings apply to every Shoals window and are remembered.");
     settings.addListener (this);
     sync();
 }
@@ -1786,7 +1786,7 @@ void DisplayPanel::paint (juce::Graphics& g)
     for (auto* label : { "Headings", "Motion", "Hints" })
         g.drawText (label, c.removeFromTop (44).removeFromLeft (160), juce::Justification::centredLeft);
     g.setFont (settings.body (13.0f));
-    g.drawFittedText ("Applies to every GR Motion window. Remembered between sessions (display rate: this window).",
+    g.drawFittedText ("Applies to every Shoals window. Remembered between sessions (display rate: this window).",
                       card().reduced (26, 22).removeFromBottom (40).withTrimmedRight (150), juce::Justification::centredLeft, 2);
 }
 
@@ -1794,7 +1794,7 @@ namespace
 {
     const char* helpQuick[] =
     {
-        "1   Put GR Motion on a track. Drop a wav or aif on the window (or LOAD SAMPLE). It sounds at once: Drone is on.",
+        "1   Put Shoals on a track. Drop a wav or aif on the window (or LOAD SAMPLE). It sounds at once: Drone is on.",
         "2   Step through sounds with < and >, or open BANKS. Drag the pad dot to blend the four corner sounds.",
         "3   Turn Scan +/- (how fast the streams read their loops) and Distance +/- (left: close in, right: spread). Freeze holds the playhead.",
         "4   More channels: SPACE & OUT > Output, then set the track's channel count (Reaper: the Route button)."
@@ -1869,18 +1869,18 @@ void HelpPanel::paint (juce::Graphics& g)
 //==============================================================================
 // Content
 //==============================================================================
-Content::Content (GRMotionProcessor& p, Settings& s)
+Content::Content (ShoalsProcessor& p, Settings& s)
     : proc (p), settings (s), pad (p), map (p), space (p),
       droneT (p, "drone", "Drone"), lockLocT (p, "lockLoc", "Lock loc", "Lock locations"), lockPitchT (p, "lockPitch", "Lock pitch"),
       xK (p, "padX", "X", "Pad X"), yK (p, "padY", "Y", "Pad Y"), glideK (p, "glide", "Glide"),
       fadeInK (p, "fadeIn", "Fade in"), fadeOutK (p, "fadeOut", "Fade out"),
       allShape (p, -1), bars (p), banks (p), displayPanel (s), helpPanel (s)
 {
-    setTitle ("GR Motion");
+    setTitle ("Shoals");
     setWantsKeyboardFocus (true);
     addAndMakeVisible (main);
     main.setFocusContainerType (FocusContainerType::focusContainer);
-    main.setTitle ("GR Motion");
+    main.setTitle ("Shoals");
 
     // ---- top bar
     auto button = [this] (juce::TextButton& b, const juce::String& title, const juce::String& desc, std::function<void()> fn)
@@ -1955,7 +1955,7 @@ Content::Content (GRMotionProcessor& p, Settings& s)
     main.addAndMakeVisible (allS);
     allS.addAndMakeVisible (allShape);
 
-    for (int k = 0; k < grm::kStreams; ++k)
+    for (int k = 0; k < shoals::kStreams; ++k)
     {
         auto sec = std::make_unique<Section> (juce::String (k + 1), "STREAM " + juce::String (k + 1), 8, 92, 96);
         auto id = [k] (const char* f) { return sId (k, f); };
@@ -2045,7 +2045,7 @@ Content::Content (GRMotionProcessor& p, Settings& s)
 
     // ---- LFOs
     static const char* lfoTitles[] = { "Pitch", "Playhead", "Bottom drift", "Top drift" };
-    for (int i = 0; i < grm::kLfos; ++i)
+    for (int i = 0; i < shoals::kLfos; ++i)
     {
         auto& row = lfoRows[(size_t) i];
         const juce::String id = "l" + juce::String (i + 1) + "_";
@@ -2089,7 +2089,7 @@ Content::Content (GRMotionProcessor& p, Settings& s)
     multiS.add<Toggle> (p, "frontCentre", "Spk 1 front", "Speaker 1 in front");
     multiS.add<Toggle> (p, "useCentre", "Centre spk", "Use centre speaker");
     multiS.add<Toggle> (p, "lfe", "LFE", "Feed the LFE");
-    for (int k = 0; k < grm::kStreams; ++k)
+    for (int k = 0; k < shoals::kStreams; ++k)
         fadersS.add<Knob> (p, sId (k, "level"), juce::String (k + 1), "Stream " + juce::String (k + 1) + " fader");
     main.addAndMakeVisible (toneS);
     main.addAndMakeVisible (multiS);
@@ -2174,7 +2174,7 @@ void Content::showTab (int t)
     for (int i = 0; i < 7; ++i) tabs[i]->setToggleState (i == tab, juce::dontSendNotification);
     for (auto& b : streamTabs) b.setVisible (tab == 0);
     allS.setVisible (tab == 0 && streamTab < 0);
-    for (int k = 0; k < grm::kStreams; ++k) streamS[(size_t) k]->setVisible (tab == 0 && streamTab == k);
+    for (int k = 0; k < shoals::kStreams; ++k) streamS[(size_t) k]->setVisible (tab == 0 && streamTab == k);
     perS.setVisible (tab == 1);
     locS.setVisible (tab == 2);
     motionS.setVisible (tab == 3);
@@ -2187,7 +2187,7 @@ void Content::showTab (int t)
 
 void Content::showStream (int k)
 {
-    streamTab = juce::jlimit (-1, grm::kStreams - 1, k);
+    streamTab = juce::jlimit (-1, shoals::kStreams - 1, k);
     for (int i = 0; i < 10; ++i) streamTabs[(size_t) i].setToggleState (i == streamTab + 1, juce::dontSendNotification);
     showTab (0);
 }
@@ -2271,8 +2271,8 @@ void Content::timerCallback()
 
     // grey what does nothing now
     const int type = (int) std::lround (proc.getParam ("mType"));
-    waveWK->setVisible (type != grm::MSwell); floorK->setVisible (type == grm::MSwell);
-    waveWK->setDimmed (type != grm::MWave); waveDirK->setDimmed (type != grm::MWave);
+    waveWK->setVisible (type != shoals::MSwell); floorK->setVisible (type == shoals::MSwell);
+    waveWK->setDimmed (type != shoals::MWave); waveDirK->setDimmed (type != shoals::MWave);
     cplVoicesK->setDimmed (std::abs (proc.getParam ("couple")) < 0.001f);
     const bool pos = (int) std::lround (proc.getParam ("phMode")) == 1;
     auto& ph = lfoRows[1];
@@ -2308,7 +2308,7 @@ void Content::paint (juce::Graphics& g)
     g.strokePath (band, juce::PathStrokeType (1.0f));
     g.setColour (t.text);
     g.setFont (displayFont (*this, 26.0f));
-    g.drawText ("GR MOTION", juce::Rectangle<float> (28.0f, 12.0f, 160.0f, 28.0f), juce::Justification::centredLeft);
+    g.drawText ("SHOALS", juce::Rectangle<float> (28.0f, 12.0f, 160.0f, 28.0f), juce::Justification::centredLeft);
     g.setColour (t.dim);
     g.setFont (bodyFont (*this, 10.5f));
     g.drawText ("LIFE PASS FILTER", juce::Rectangle<float> (28.0f, 38.0f, 160.0f, 14.0f), juce::Justification::centredLeft);
@@ -2395,7 +2395,7 @@ void Content::resized()
         for (auto& b : streamTabs) { b.setBounds (sx, page.getY() + 6, 42, 26); sx += 46; b.toFront (false); }
         allS.setBounds (page);
         allShape.setBounds (allS.preferredWidth() + 10, 44, page.getWidth() - allS.preferredWidth() - 24, page.getHeight() - 60);
-        for (int k = 0; k < grm::kStreams; ++k)
+        for (int k = 0; k < shoals::kStreams; ++k)
         {
             streamS[(size_t) k]->setBounds (page);
             streamShape[(size_t) k]->setBounds (streamS[(size_t) k]->preferredWidth() + 10, 44,
@@ -2414,7 +2414,7 @@ void Content::resized()
     lfoS.setBounds (page);
     {
         int y = 40;
-        for (int i = 0; i < grm::kLfos; ++i)
+        for (int i = 0; i < shoals::kLfos; ++i)
         {
             auto& row = lfoRows[(size_t) i];
             row.on->setBounds (14, y, 130, 64);
@@ -2441,7 +2441,7 @@ void Content::resized()
 //==============================================================================
 // Editor: scales the whole UI with the Size setting
 //==============================================================================
-GRMotionEditor::GRMotionEditor (GRMotionProcessor& p)
+ShoalsEditor::ShoalsEditor (ShoalsProcessor& p)
     : AudioProcessorEditor (p), proc (p), lnf (*settings), content (p, *settings)
 {
     setLookAndFeel (&lnf);
@@ -2451,23 +2451,23 @@ GRMotionEditor::GRMotionEditor (GRMotionProcessor& p)
     applyScale();
 }
 
-GRMotionEditor::~GRMotionEditor()
+ShoalsEditor::~ShoalsEditor()
 {
     settings->removeListener (this);
     setLookAndFeel (nullptr);
 }
 
-void GRMotionEditor::applyScale()
+void ShoalsEditor::applyScale()
 {
     const float s = settings->scale();
-    content.setBounds (0, 0, grmui::Content::baseW, grmui::Content::baseH);
+    content.setBounds (0, 0, shoalsui::Content::baseW, shoalsui::Content::baseH);
     content.setTransform (juce::AffineTransform::scale (s));
-    setSize ((int) std::ceil (grmui::Content::baseW * s), (int) std::ceil (grmui::Content::baseH * s));
+    setSize ((int) std::ceil (shoalsui::Content::baseW * s), (int) std::ceil (shoalsui::Content::baseH * s));
 }
 
-void GRMotionEditor::resized() {}
+void ShoalsEditor::resized() {}
 
-void GRMotionEditor::displaySettingsChanged()
+void ShoalsEditor::displaySettingsChanged()
 {
     lnf.refresh();
     sendLookAndFeelChange();
@@ -2475,7 +2475,7 @@ void GRMotionEditor::displaySettingsChanged()
     repaint();
 }
 
-void GRMotionEditor::paintOverChildren (juce::Graphics& g)
+void ShoalsEditor::paintOverChildren (juce::Graphics& g)
 {
     if (! dragging) return;
     const auto& t = lnf.theme();
@@ -2487,7 +2487,7 @@ void GRMotionEditor::paintOverChildren (juce::Graphics& g)
     g.drawText ("DROP TO LOAD THE SAMPLE", getLocalBounds(), juce::Justification::centred);
 }
 
-bool GRMotionEditor::isInterestedInFileDrag (const juce::StringArray& files)
+bool ShoalsEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (auto& f : files)
         for (auto* ext : { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg" })
@@ -2495,7 +2495,7 @@ bool GRMotionEditor::isInterestedInFileDrag (const juce::StringArray& files)
     return false;
 }
 
-void GRMotionEditor::filesDropped (const juce::StringArray& files, int, int)
+void ShoalsEditor::filesDropped (const juce::StringArray& files, int, int)
 {
     dragging = false;
     for (auto& f : files)

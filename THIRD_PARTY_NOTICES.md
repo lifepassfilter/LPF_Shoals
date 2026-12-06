@@ -1,9 +1,9 @@
 # Third-party notices
 
-GR Motion is © 2026 Antoine Boucherikha (Life Pass Filter), licensed under the GNU Affero General Public License v3 (see `LICENSE`).
-Source code: https://github.com/lifepassfilter/LPF_GRMotion
+Shoals is © 2026 Antoine Boucherikha (Life Pass Filter), licensed under the GNU Affero General Public License v3 (see `LICENSE`).
+Source code: https://github.com/lifepassfilter/LPF_Shoals
 
-GR Motion includes the following third-party software. Their licence texts are in the `licenses` folder.
+Shoals includes the following third-party software. Their licence texts are in the `licenses` folder.
 
 | Component | Copyright | Licence | Licence text |
 |---|---|---|---|
@@ -15,6 +15,6 @@ GR Motion includes the following third-party software. Their licence texts are i
 
 ## Inspiration
 
-GR Motion re-creates the ideas and controls of GR-Motion 1.0, a Max for Live device by
+Shoals is inspired by the ideas and controls of GR-Motion 1.0, a Max for Live device by
 Andreas Tegnander (andreastegnander.com). It is an independent implementation: no code,
 patch, picture or factory sound of the original device is included.

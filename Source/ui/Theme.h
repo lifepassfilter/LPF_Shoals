@@ -1,4 +1,4 @@
-// GR Motion (Life Pass Filter) — themes, colour palettes, fonts and the shared display settings.
+// Shoals (Life Pass Filter) — themes, colour palettes, fonts and the shared display settings.
 // Display settings are per user (not per session) and shared by every open instance.
 #pragma once
 
@@ -6,7 +6,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include "BinaryData.h"
 
-namespace grmui
+namespace shoalsui
 {
 
 struct Theme
@@ -32,7 +32,7 @@ public:
     Settings()
     {
         juce::PropertiesFile::Options o;
-        o.applicationName     = "GR Motion";
+        o.applicationName     = "Shoals";
         o.folderName          = "LPF";
         o.filenameSuffix      = ".settings";
         o.osxLibrarySubFolder = "Application Support";
@@ -186,4 +186,4 @@ inline void drawChevrons (juce::Graphics& g, juce::Rectangle<float> r, int count
     }
 }
 
-} // namespace grmui
+} // namespace shoalsui

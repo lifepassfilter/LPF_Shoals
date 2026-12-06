@@ -1,4 +1,4 @@
-// GR Motion — offline render test: every factory sound, every output format, MIDI gating,
+// Shoals — offline render test: every factory sound, every output format, MIDI gating,
 // determinism and a rough CPU figure. Exits non-zero on failure.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -28,7 +28,7 @@ juce::File makeSample()
         b.setSample (0, i, tone + burst);
         b.setSample (1, i, 0.8f * tone - burst);
     }
-    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("grm_test_sample.wav");
+    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shoals_test_sample.wav");
     f.deleteFile();
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
@@ -39,7 +39,7 @@ juce::File makeSample()
 
 struct Result { float peak = 0; std::vector<double> rms; bool finite = true; };
 
-Result render (GRMotionProcessor& p, double seconds, int channels, juce::MidiBuffer* firstBlockMidi = nullptr,
+Result render (ShoalsProcessor& p, double seconds, int channels, juce::MidiBuffer* firstBlockMidi = nullptr,
                juce::AudioBuffer<float>* keep = nullptr)
 {
     const int block = 512;
@@ -74,7 +74,7 @@ int sounding (const Result& r, double thr = 1.0e-4)
     int n = 0; for (auto v : r.rms) if (v > thr) ++n; return n;
 }
 
-void setP (GRMotionProcessor& p, const juce::String& id, float v) { p.setParam (id, v, false); }
+void setP (ShoalsProcessor& p, const juce::String& id, float v) { p.setParam (id, v, false); }
 }
 
 int main()
@@ -82,8 +82,8 @@ int main()
     juce::ScopedJuceInitialiser_GUI init;
     const auto sampleFile = makeSample();
 
-    GRMotionProcessor proc;
-    proc.setPlayConfigDetails (0, grm::kMaxOut, 48000.0, 512);
+    ShoalsProcessor proc;
+    proc.setPlayConfigDetails (0, shoals::kMaxOut, 48000.0, 512);
     proc.prepareToPlay (48000.0, 512);
     check (proc.loadSample (sampleFile), "loads a 44.1 kHz sample into a 48 kHz session");
 
@@ -124,13 +124,13 @@ int main()
         { 0, 2, 2, "Stereo" }, { 5, 8, 7, "8 speakers" }, { 8, 16, 14, "16 speakers" },
         { 9, 4, 4, "Ambisonics 1st" }, { 11, 16, 14, "Ambisonics 3rd" },
         { 13, 8, 6, "7.1" }, { 17, 12, 10, "7.1.4" }, { 18, 16, 13, "9.1.6" },
-        { grm::kStemsChoice, 20, 20, "Mix + stream stems (20 ch)" },
-        { grm::kPerChannelChoice, 9, 9, "One stream per channel (9 ch)" } };
+        { shoals::kStemsChoice, 20, 20, "Mix + stream stems (20 ch)" },
+        { shoals::kPerChannelChoice, 9, 9, "One stream per channel (9 ch)" } };
     for (auto& f : formats)
     {
         setP (proc, "output", (float) f.choice);
-        setP (proc, "placeBy", (float) grm::PlaceEachStream);
-        setP (proc, "height", (float) grm::HSphere);
+        setP (proc, "placeBy", (float) shoals::PlaceEachStream);
+        setP (proc, "height", (float) shoals::HSphere);
         setP (proc, "rotate", 45.0f);
         const auto r = render (proc, 6.0, 20);
         int extra = 0;
@@ -154,7 +154,7 @@ int main()
 
     // ---- stems: each stream alone on its own pair
     {
-        setP (proc, "output", (float) grm::kStemsChoice);
+        setP (proc, "output", (float) shoals::kStemsChoice);
         for (int k = 1; k <= 9; ++k) setP (proc, "s" + juce::String (k) + "_level", k == 3 ? 0.0f : -60.0f);
         const auto r = render (proc, 4.0, 20);
         bool onlyThree = r.rms[6] > 1e-4 && r.rms[7] > 1e-4;
@@ -187,12 +187,12 @@ int main()
         setP (proc, "speed", 100.0f); setP (proc, "jitter", 2.0f); setP (proc, "jump", 60.0f);
         setP (proc, "grainHz", 2000.0f); setP (proc, "density", 6.0f); setP (proc, "age", 100.0f);
         setP (proc, "distPM", 1.0f); setP (proc, "distance", 60.0f); setP (proc, "locAmount", 200.0f);
-        setP (proc, "scan", -4.0f); setP (proc, "edges", (float) grm::EdgeFold);
+        setP (proc, "scan", -4.0f); setP (proc, "edges", (float) shoals::EdgeFold);
         setP (proc, "l1_on", 1.0f); setP (proc, "l1_depth", 48.0f); setP (proc, "l1_rate", 100.0f); setP (proc, "pitchCont", 1.0f);
         setP (proc, "glide", 0.0f);
         const auto r = render (proc, 3.0, 2);
         check (r.finite && r.peak <= 1.0f, "every control at its limit: finite, peak <= 1");
-        setP (proc, "edges", (float) grm::EdgeClamp); setP (proc, "speed", -100.0f);
+        setP (proc, "edges", (float) shoals::EdgeClamp); setP (proc, "speed", -100.0f);
         const auto r2 = render (proc, 2.0, 2);
         check (r2.finite && r2.peak <= 1.0f, "clamp edges, full speed backwards: finite");
     }
@@ -221,8 +221,8 @@ int main()
     {
         auto make = [&sampleFile] (juce::AudioBuffer<float>& out)
         {
-            GRMotionProcessor p2;
-            p2.setPlayConfigDetails (0, grm::kMaxOut, 48000.0, 512);
+            ShoalsProcessor p2;
+            p2.setPlayConfigDetails (0, shoals::kMaxOut, 48000.0, 512);
             p2.prepareToPlay (48000.0, 512);
             p2.loadSample (sampleFile);
             p2.chooseFactory (3);

@@ -2,16 +2,16 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
-#include "GRMEngine.h"
+#include "ShoalsEngine.h"
 #include "Library.h"
 #include "Factory.h"
 
-class GRMotionProcessor : public juce::AudioProcessor,
+class ShoalsProcessor : public juce::AudioProcessor,
                           private juce::Timer
 {
 public:
-    GRMotionProcessor();
-    ~GRMotionProcessor() override = default;
+    ShoalsProcessor();
+    ~ShoalsProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -46,7 +46,7 @@ public:
     int   sampleRateOfFile = 0;
 
     // Sounds: everything a sound holds, as parameter ID -> value
-    using Sound = grm::Sound;
+    using Sound = shoals::Sound;
     Sound captureSound() const;
     void  applySound (const Sound&, bool respectLocks = false, bool asPadBlend = false);
     const juce::StringArray& soundParamIDs() const { return soundIDs; }
@@ -60,10 +60,10 @@ public:
     bool  canBrowserUndo() const { return ! previousSound.empty(); }
     int   currentFactory = 0;
     juce::String currentName;
-    std::vector<grm::FactoryBank> factory;
+    std::vector<shoals::FactoryBank> factory;
     std::vector<std::pair<int, int>> factoryFlat;     // bank, cell for each factory sound
     int   numFactorySounds() const { return (int) factoryFlat.size(); }
-    const grm::Cell& factoryCell (int index) const;
+    const shoals::Cell& factoryCell (int index) const;
     juce::String libraryMessage;                       // shown in the Banks title row for a while
     juce::uint32 libraryMessageTime = 0;
 
@@ -96,13 +96,13 @@ public:
     bool isLearning (const juce::String& paramID) const;
 
     juce::AudioProcessorValueTreeState apvts;
-    grm::Engine engine;
-    grm::Library library;
+    shoals::Engine engine;
+    shoals::Library library;
     std::function<void()> onSoundChanged;        // editor refresh
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    void readParams (grm::Params&) const;
+    void readParams (shoals::Params&) const;
     int  paramIndex (const juce::String& id) const;
     void timerCallback() override;
     void applyPad (bool force);
@@ -110,8 +110,8 @@ private:
 
     juce::AudioFormatManager formatManager;
     juce::StringArray soundIDs;
-    grm::Params params;
-    std::array<std::atomic<float>*, grm::kStreams * 16> streamRaw {};
+    shoals::Params params;
+    std::array<std::atomic<float>*, shoals::kStreams * 16> streamRaw {};
 
     std::vector<Sound> previousSound;
     std::vector<juce::String> previousName;
@@ -127,5 +127,5 @@ private:
     juce::AbstractFifo ccFifo { 512 };
     std::array<std::pair<int, float>, 512> ccQueue;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GRMotionProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShoalsProcessor)
 };

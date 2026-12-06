@@ -6,15 +6,15 @@
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
-    const juce::File outDir (argc > 1 ? argv[1] : "/tmp/grm_shots");
+    const juce::File outDir (argc > 1 ? argv[1] : "/tmp/shoals_shots");
     outDir.createDirectory();
-    const juce::File sample (argc > 2 ? argv[2] : "/tmp/grm_demo.wav");
+    const juce::File sample (argc > 2 ? argv[2] : "/tmp/shoals_demo.wav");
 
-    GRMotionProcessor proc;
-    proc.setPlayConfigDetails (0, grm::kMaxOut, 48000.0, 512);
+    ShoalsProcessor proc;
+    proc.setPlayConfigDetails (0, shoals::kMaxOut, 48000.0, 512);
     proc.prepareToPlay (48000.0, 512);
     proc.loadSample (sample);
-    juce::SharedResourcePointer<grmui::Settings> settings;
+    juce::SharedResourcePointer<shoalsui::Settings> settings;
     settings->showHelpOnStart = false;
 
     auto run = [&proc] (double seconds, int ch)
@@ -25,7 +25,7 @@ int main (int argc, char** argv)
     };
 
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
-    auto* content = dynamic_cast<grmui::Content*> (ed->getChildComponent (0));
+    auto* content = dynamic_cast<shoalsui::Content*> (ed->getChildComponent (0));
     auto shot = [&] (const juce::String& name)
     {
         juce::MessageManager::getInstance()->runDispatchLoopUntil (400);

@@ -1,4 +1,4 @@
-// GR Motion (Life Pass Filter) — granular engine: nine streams read one sample, each from its
+// Shoals (Life Pass Filter) — granular engine: nine streams read one sample, each from its
 // own small loop around a travelling playhead, moved by a motion system (swell, breathe, pulse,
 // wave), Couple, Rest, Wander and four LFOs. Output from stereo to 20 channels.
 // Original implementation. Header-only; depends on juce_audio_basics and Spatial.
@@ -14,7 +14,7 @@
 #include <vector>
 #include "Spatial.h"
 
-namespace grm
+namespace shoals
 {
 constexpr int kStreams    = 9;
 constexpr int kMaxGrains  = 128;
@@ -1079,4 +1079,4 @@ private:
     float  rotation = 0.0f;
 };
 
-} // namespace grm
+} // namespace shoals

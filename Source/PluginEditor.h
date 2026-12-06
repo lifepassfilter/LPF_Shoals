@@ -1,4 +1,4 @@
-// GR Motion (Life Pass Filter) — editor. Accessibility first: themes, colour-blind palettes,
+// Shoals (Life Pass Filter) — editor. Accessibility first: themes, colour-blind palettes,
 // readable fonts, UI size, full keyboard control, screen-reader titles / descriptions /
 // announcements, plain-language hints for every control.
 #pragma once
@@ -10,7 +10,7 @@
 #include "ui/Theme.h"
 #include "ui/Descriptions.h"
 
-namespace grmui
+namespace shoalsui
 {
 class Content;
 
@@ -67,7 +67,7 @@ protected:
 class Knob : public Control, private juce::Timer
 {
 public:
-    Knob (GRMotionProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {}, bool compact = false);
+    Knob (ShoalsProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {}, bool compact = false);
     void resized() override;
     void paint (juce::Graphics&) override;
     void setDimmed (bool d) { if (d != dimmed) { dimmed = d; slider.setAlpha (d ? 0.4f : 1.0f); repaint(); } }
@@ -85,7 +85,7 @@ private:
     };
     void timerCallback() override;
     void showMenu();
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     S slider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
     bool learning = false, compact = false, dimmed = false;
@@ -105,7 +105,7 @@ public:
 class Choice : public Control
 {
 public:
-    Choice (GRMotionProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {});
+    Choice (ShoalsProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {});
     void resized() override;
     void paint (juce::Graphics&) override;
 private:
@@ -116,7 +116,7 @@ private:
 class Toggle : public Control
 {
 public:
-    Toggle (GRMotionProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {});
+    Toggle (ShoalsProcessor&, const juce::String& paramID, const juce::String& label, const juce::String& a11y = {});
     void resized() override;
     void paint (juce::Graphics&) override;
 private:
@@ -160,7 +160,7 @@ private:
 class XYPad : public juce::Component, private juce::Timer
 {
 public:
-    explicit XYPad (GRMotionProcessor&);
+    explicit XYPad (ShoalsProcessor&);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -176,7 +176,7 @@ private:
     juce::Rectangle<float> padArea() const;
     void set (const juce::MouseEvent&);
     void nudge (float dx, float dy);
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     juce::RangedAudioParameter& px;
     juce::RangedAudioParameter& py;
     juce::Point<float> shown { 1.0f, 1.0f };
@@ -188,7 +188,7 @@ private:
 class MapView : public juce::Component, private juce::Timer
 {
 public:
-    explicit MapView (GRMotionProcessor&);
+    explicit MapView (ShoalsProcessor&);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -203,7 +203,7 @@ private:
     float xFor (double frac) const;
     double fracFor (float x) const;
     int hit (juce::Point<float>, int& part) const;     // part: 0 body, -1 left edge, 1 right edge
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     double viewStart = 0.0, viewLen = 1.0;              // fractions of the sample
     int dragStream = -1, dragPart = 0;
     float dragStartX = 0.0f, startOffset = 0.0f, startWidth = 1.0f;
@@ -215,7 +215,7 @@ private:
 class SpaceView : public juce::Component, private juce::Timer
 {
 public:
-    explicit SpaceView (GRMotionProcessor&);
+    explicit SpaceView (ShoalsProcessor&);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -230,7 +230,7 @@ private:
     void setStreamAz (int k, juce::Point<float>);
     void paintLanes (juce::Graphics&, juce::Rectangle<float>);
     void paintRoom (juce::Graphics&, juce::Rectangle<float>);
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     int dragStream = -1;
 };
 
@@ -238,11 +238,11 @@ private:
 class ShapeView : public juce::Component, private juce::Timer
 {
 public:
-    ShapeView (GRMotionProcessor& p, int streamIndex) : proc (p), stream (streamIndex) { setAccessible (false); startTimerHz (10); }
+    ShapeView (ShoalsProcessor& p, int streamIndex) : proc (p), stream (streamIndex) { setAccessible (false); startTimerHz (10); }
     void paint (juce::Graphics&) override;
 private:
     void timerCallback() override { repaint(); }
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     int stream;     // -1 = all
 };
 
@@ -251,7 +251,7 @@ private:
 class BarEditor : public juce::Component, private juce::Timer
 {
 public:
-    explicit BarEditor (GRMotionProcessor&);
+    explicit BarEditor (ShoalsProcessor&);
     void setRow (int r) { row = r; repaint(); }
     int  getRow() const { return row; }
     void paint (juce::Graphics&) override;
@@ -271,7 +271,7 @@ private:
     void timerCallback() override { repaint(); }
     void drawAt (juce::Point<float>);
     juce::Rectangle<float> barsArea() const { return getLocalBounds().toFloat().reduced (8.0f, 6.0f); }
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     int row = 0;
     std::set<int> touched;
 };
@@ -279,11 +279,11 @@ private:
 class LfoTrace : public juce::Component, private juce::Timer
 {
 public:
-    LfoTrace (GRMotionProcessor& p, int index) : proc (p), k (index) { setAccessible (false); startTimerHz (30); }
+    LfoTrace (ShoalsProcessor& p, int index) : proc (p), k (index) { setAccessible (false); startTimerHz (30); }
     void paint (juce::Graphics&) override;
 private:
     void timerCallback() override;
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     int k;
     std::array<float, 120> hist {};
     int head = 0;
@@ -294,7 +294,7 @@ private:
 class BanksPage : public juce::Component, private juce::Timer
 {
 public:
-    explicit BanksPage (GRMotionProcessor&);
+    explicit BanksPage (ShoalsProcessor&);
     ~BanksPage() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -321,15 +321,15 @@ private:
         juce::String getNameForRow (int) override;
     };
     void timerCallback() override;
-    const grm::Cell* chosenCell() const;
+    const shoals::Cell* chosenCell() const;
     int  bankCount() const;
-    const std::vector<grm::Cell>* cellsOf (int bank) const;
+    const std::vector<shoals::Cell>* cellsOf (int bank) const;
     void apply();
     void say (const juce::String&);
     bool confirm (juce::TextButton&, const juce::String& what);
-    juce::String cornerLetterFor (const grm::Cell&) const;
+    juce::String cornerLetterFor (const shoals::Cell&) const;
 
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     BankModel bankModel { *this };
     CellModel cellModel { *this };
     juce::ListBox bankList { "Banks", &bankModel }, cellList { "Sounds", &cellModel };
@@ -340,7 +340,7 @@ private:
     std::array<juce::TextButton, 4> cornerBtns;
     int bank = 0, lastUserBank = 0;
     bool takeNow = false;
-    std::optional<grm::Cell> clipboard;
+    std::optional<shoals::Cell> clipboard;
     juce::TextButton* armed = nullptr;
     juce::uint32 armedAt = 0;
     juce::String status;
@@ -402,7 +402,7 @@ private:
 class Content : public juce::Component, private juce::Timer, private Settings::Listener
 {
 public:
-    Content (GRMotionProcessor&, Settings&);
+    Content (ShoalsProcessor&, Settings&);
     ~Content() override;
     static constexpr int baseW = 1280, baseH = 836;
 
@@ -425,7 +425,7 @@ private:
     void displaySettingsChanged() override;
     juce::String statusText() const;
 
-    GRMotionProcessor& proc;
+    ShoalsProcessor& proc;
     Settings& settings;
 
     juce::Component main;
@@ -448,9 +448,9 @@ private:
                      tabLfo { "LFOS" }, tabSpace { "SPACE & OUT" }, tabBanks { "BANKS" };
     std::array<juce::TextButton, 10> streamTabs;      // ALL, 1..9
     Section allS { "01", "ALL STREAMS", 8, 92, 96 };
-    std::array<std::unique_ptr<Section>, grm::kStreams> streamS;
+    std::array<std::unique_ptr<Section>, shoals::kStreams> streamS;
     ShapeView allShape;
-    std::array<std::unique_ptr<ShapeView>, grm::kStreams> streamShape;
+    std::array<std::unique_ptr<ShapeView>, shoals::kStreams> streamShape;
     Section perS { "02", "PER STREAM", 1, 120, 96 };
     BarEditor bars;
     std::array<juce::TextButton, 4> rowBtns;
@@ -466,7 +466,7 @@ private:
         std::unique_ptr<Toggle> cont;
         std::unique_ptr<LfoTrace> trace;
     };
-    std::array<LfoRow, grm::kLfos> lfoRows;
+    std::array<LfoRow, shoals::kLfos> lfoRows;
     std::unique_ptr<Knob> smoothK;
     Section toneS { "06", "SPACE / TONE / OUT", 5, 92, 96 };
     Section multiS { "07", "MULTICHANNEL", 5, 112, 84 };
@@ -482,16 +482,16 @@ private:
     juce::String hintTitle, hintText, lastStatus;
     int tab = 0, streamTab = -1;
 };
-} // namespace grmui
+} // namespace shoalsui
 
 //==============================================================================
-class GRMotionEditor : public juce::AudioProcessorEditor,
+class ShoalsEditor : public juce::AudioProcessorEditor,
                        public juce::FileDragAndDropTarget,
-                       private grmui::Settings::Listener
+                       private shoalsui::Settings::Listener
 {
 public:
-    explicit GRMotionEditor (GRMotionProcessor&);
-    ~GRMotionEditor() override;
+    explicit ShoalsEditor (ShoalsProcessor&);
+    ~ShoalsEditor() override;
 
     void resized() override;
     void paintOverChildren (juce::Graphics&) override;
@@ -505,11 +505,11 @@ private:
     void displaySettingsChanged() override;
     void applyScale();
 
-    GRMotionProcessor& proc;
-    juce::SharedResourcePointer<grmui::Settings> settings;
-    grmui::LookAndFeel lnf;
-    grmui::Content content;
+    ShoalsProcessor& proc;
+    juce::SharedResourcePointer<shoalsui::Settings> settings;
+    shoalsui::LookAndFeel lnf;
+    shoalsui::Content content;
     bool dragging = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GRMotionEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShoalsEditor)
 };

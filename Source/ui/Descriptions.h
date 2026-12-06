@@ -3,7 +3,7 @@
 #include <juce_core/juce_core.h>
 #include <map>
 
-namespace grmui
+namespace shoalsui
 {
 inline juce::String describe (juce::String id)
 {

@@ -1,9 +1,9 @@
 #include "PluginProcessor.h"
-#if ! GRM_NO_EDITOR
+#if ! SHOALS_NO_EDITOR
  #include "PluginEditor.h"
 #endif
 
-using namespace grm;
+using namespace shoals;
 
 namespace
 {
@@ -46,7 +46,7 @@ namespace
     {
         return juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
         {
-            return juce::String (v, 1) + " % (" + juce::String (grm::speedFromPercent (v), 2) + " x)";
+            return juce::String (v, 1) + " % (" + juce::String (shoals::speedFromPercent (v), 2) + " x)";
         });
     }
 
@@ -76,7 +76,7 @@ namespace
 }
 
 //==============================================================================
-juce::AudioProcessorValueTreeState::ParameterLayout GRMotionProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
     auto add = [&p] (auto* x) { p.emplace_back (x); };
@@ -216,10 +216,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout GRMotionProcessor::createLay
 }
 
 //==============================================================================
-GRMotionProcessor::GRMotionProcessor()
+ShoalsProcessor::ShoalsProcessor()
     : AudioProcessor (BusesProperties()
                           .withOutput ("Output", juce::AudioChannelSet::discreteChannels (kMaxOut), true)),
-      apvts (*this, nullptr, "GRMOTION", createLayout())
+      apvts (*this, nullptr, "SHOALS", createLayout())
 {
     formatManager.registerBasicFormats();
     for (auto& c : ccMap) c.store (-1);
@@ -255,25 +255,25 @@ GRMotionProcessor::GRMotionProcessor()
     startTimerHz (30);
 }
 
-const grm::Cell& GRMotionProcessor::factoryCell (int index) const
+const shoals::Cell& ShoalsProcessor::factoryCell (int index) const
 {
     const auto [b, c] = factoryFlat[(size_t) juce::jlimit (0, (int) factoryFlat.size() - 1, index)];
     return factory[(size_t) b].cells[(size_t) c];
 }
 
-bool GRMotionProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool ShoalsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     return ! out.isDisabled() && out.size() <= kMaxOut && layouts.getMainInputChannelSet().isDisabled();
 }
 
-void GRMotionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void ShoalsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
 }
 
 //==============================================================================
-void GRMotionProcessor::readParams (Params& p) const
+void ShoalsProcessor::readParams (Params& p) const
 {
     auto f = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
     auto b = [&f] (const juce::String& id) { return f (id) > 0.5f; };
@@ -319,7 +319,7 @@ void GRMotionProcessor::readParams (Params& p) const
     p.frontCentre = b ("frontCentre"); p.useCentre = b ("useCentre"); p.lfe = b ("lfe");
 }
 
-void GRMotionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void ShoalsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -359,12 +359,12 @@ void GRMotionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
 //==============================================================================
 // Sounds
 //==============================================================================
-bool GRMotionProcessor::isSoundParam (const juce::String& id)
+bool ShoalsProcessor::isSoundParam (const juce::String& id)
 {
     return ! sessionOnlyIDs().contains (id);
 }
 
-GRMotionProcessor::Sound GRMotionProcessor::captureSound() const
+ShoalsProcessor::Sound ShoalsProcessor::captureSound() const
 {
     Sound s;
     for (auto* prm : getParameters())
@@ -374,7 +374,7 @@ GRMotionProcessor::Sound GRMotionProcessor::captureSound() const
     return s;
 }
 
-void GRMotionProcessor::applySound (const Sound& s, bool respectLocks, bool asPadBlend)
+void ShoalsProcessor::applySound (const Sound& s, bool respectLocks, bool asPadBlend)
 {
     juce::ignoreUnused (asPadBlend);
     const bool lockLoc = getParam ("lockLoc") > 0.5f, lockPitch = getParam ("lockPitch") > 0.5f;
@@ -393,7 +393,7 @@ void GRMotionProcessor::applySound (const Sound& s, bool respectLocks, bool asPa
     }
 }
 
-void GRMotionProcessor::chooseSound (const Sound& s, const juce::String& name, int factoryIndex)
+void ShoalsProcessor::chooseSound (const Sound& s, const juce::String& name, int factoryIndex)
 {
     previousSound = { captureSound() };
     previousName = { currentName };
@@ -403,20 +403,20 @@ void GRMotionProcessor::chooseSound (const Sound& s, const juce::String& name, i
     if (onSoundChanged) onSoundChanged();
 }
 
-void GRMotionProcessor::chooseFactory (int index)
+void ShoalsProcessor::chooseFactory (int index)
 {
     index = juce::jlimit (0, numFactorySounds() - 1, index);
     const auto& c = factoryCell (index);
     chooseSound (c.sound, c.name, index);
 }
 
-void GRMotionProcessor::stepSound (int direction)
+void ShoalsProcessor::stepSound (int direction)
 {
     const int n = numFactorySounds();
     chooseFactory (((currentFactory + direction) % n + n) % n);
 }
 
-void GRMotionProcessor::browserUndo()
+void ShoalsProcessor::browserUndo()
 {
     if (previousSound.empty()) return;
     const auto back = previousSound.front();
@@ -431,13 +431,13 @@ void GRMotionProcessor::browserUndo()
 //==============================================================================
 // XY pad
 //==============================================================================
-std::array<float, 4> GRMotionProcessor::padWeights() const
+std::array<float, 4> ShoalsProcessor::padWeights() const
 {
     const float x = getParam ("padX"), y = getParam ("padY");
     return { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };   // A bottom left, B bottom right, C top left, D top right
 }
 
-GRMotionProcessor::Sound GRMotionProcessor::blendCorners (float x, float y) const
+ShoalsProcessor::Sound ShoalsProcessor::blendCorners (float x, float y) const
 {
     const float w[4] = { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };
     int strongest = 0;
@@ -465,7 +465,7 @@ GRMotionProcessor::Sound GRMotionProcessor::blendCorners (float x, float y) cons
     return out;
 }
 
-void GRMotionProcessor::applyPad (bool force)
+void ShoalsProcessor::applyPad (bool force)
 {
     const float x = getParam ("padX"), y = getParam ("padY");
     const bool moved = std::abs (x - lastPadX) > 1.0e-5f || std::abs (y - lastPadY) > 1.0e-5f;
@@ -496,7 +496,7 @@ void GRMotionProcessor::applyPad (bool force)
     }
 }
 
-void GRMotionProcessor::padBack()
+void ShoalsProcessor::padBack()
 {
     lastBlend = blendCorners (getParam ("padX"), getParam ("padY"));
     applySound (lastBlend, true, true);
@@ -505,7 +505,7 @@ void GRMotionProcessor::padBack()
     if (onSoundChanged) onSoundChanged();
 }
 
-void GRMotionProcessor::setCorner (int corner, const Sound& s, const juce::String& name)
+void ShoalsProcessor::setCorner (int corner, const Sound& s, const juce::String& name)
 {
     corner = juce::jlimit (0, 3, corner);
     corners[(size_t) corner] = s;
@@ -513,7 +513,7 @@ void GRMotionProcessor::setCorner (int corner, const Sound& s, const juce::Strin
     lastBlend = blendCorners (getParam ("padX"), getParam ("padY"));
 }
 
-void GRMotionProcessor::resetCorner (int corner)
+void ShoalsProcessor::resetCorner (int corner)
 {
     static const char* names[] = { "Pulse Scan Push", "Choir One Spot", "Turns Four Voices", "Drift Slow Breath" };
     corner = juce::jlimit (0, 3, corner);
@@ -521,7 +521,7 @@ void GRMotionProcessor::resetCorner (int corner)
         if (factoryCell (i).name == names[corner]) { setCorner (corner, factoryCell (i).sound, factoryCell (i).name); return; }
 }
 
-juce::String GRMotionProcessor::padReadout() const
+juce::String ShoalsProcessor::padReadout() const
 {
     if (getParam ("lockLoc") > 0.5f && getParam ("lockPitch") > 0.5f && ! padMovingNow) return "locations and pitch held";
     if (padMovingNow) return "moving";
@@ -538,13 +538,13 @@ juce::String GRMotionProcessor::padReadout() const
 //==============================================================================
 // Actions
 //==============================================================================
-float GRMotionProcessor::getParam (const juce::String& id) const
+float ShoalsProcessor::getParam (const juce::String& id) const
 {
     if (auto* v = apvts.getRawParameterValue (id)) return v->load();
     return 0.0f;
 }
 
-void GRMotionProcessor::setParam (const juce::String& id, float real, bool gesture)
+void ShoalsProcessor::setParam (const juce::String& id, float real, bool gesture)
 {
     if (auto* prm = apvts.getParameter (id))
     {
@@ -554,14 +554,14 @@ void GRMotionProcessor::setParam (const juce::String& id, float real, bool gestu
     }
 }
 
-void GRMotionProcessor::shuffle()
+void ShoalsProcessor::shuffle()
 {
     setParam ("locSeed", (float) ((int) getParam ("locSeed") % 9999 + 1));
     if ((int) getParam ("distribution") != DistRandom) setParam ("distribution", (float) DistRandom);
     if (getParam ("locAmount") <= 0.0f) setParam ("locAmount", 120.0f);
 }
 
-void GRMotionProcessor::allSameShape()
+void ShoalsProcessor::allSameShape()
 {
     const int n = (int) getParam ("streams");
     float sum = 0.0f;
@@ -571,7 +571,7 @@ void GRMotionProcessor::allSameShape()
     setParam ("shape", 0.0f);
 }
 
-void GRMotionProcessor::pushLoopUndo()
+void ShoalsProcessor::pushLoopUndo()
 {
     std::vector<std::pair<float, float>> snap;
     for (int k = 1; k <= kStreams; ++k)
@@ -580,7 +580,7 @@ void GRMotionProcessor::pushLoopUndo()
     if (loopUndo.size() > 60) loopUndo.erase (loopUndo.begin());
 }
 
-bool GRMotionProcessor::undoLoops()
+bool ShoalsProcessor::undoLoops()
 {
     if (loopUndo.empty()) return false;
     const auto snap = loopUndo.back();
@@ -593,7 +593,7 @@ bool GRMotionProcessor::undoLoops()
     return true;
 }
 
-void GRMotionProcessor::loopsToMacros()
+void ShoalsProcessor::loopsToMacros()
 {
     pushLoopUndo();
     const int n = (int) getParam ("streams");
@@ -610,7 +610,7 @@ void GRMotionProcessor::loopsToMacros()
 //==============================================================================
 // Timer: MIDI-learned CCs, the pad, the shared library
 //==============================================================================
-void GRMotionProcessor::timerCallback()
+void ShoalsProcessor::timerCallback()
 {
     const auto scope = ccFifo.read (ccFifo.getNumReady());
     auto apply = [this] (int start, int size)
@@ -640,22 +640,22 @@ void GRMotionProcessor::timerCallback()
 //==============================================================================
 // MIDI learn
 //==============================================================================
-int GRMotionProcessor::paramIndex (const juce::String& id) const
+int ShoalsProcessor::paramIndex (const juce::String& id) const
 {
     if (auto* p = apvts.getParameter (id)) return p->getParameterIndex();
     return -1;
 }
-void GRMotionProcessor::startMidiLearn (const juce::String& id) { learnIndex.store (paramIndex (id)); }
-void GRMotionProcessor::clearMidiLearn (const juce::String& id)
+void ShoalsProcessor::startMidiLearn (const juce::String& id) { learnIndex.store (paramIndex (id)); }
+void ShoalsProcessor::clearMidiLearn (const juce::String& id)
 {
     const int idx = paramIndex (id);
     for (auto& c : ccMap) if (c.load() == idx) c.store (-1);
 }
-bool GRMotionProcessor::isLearning (const juce::String& id) const
+bool ShoalsProcessor::isLearning (const juce::String& id) const
 {
     return learnIndex.load() >= 0 && learnIndex.load() == paramIndex (id);
 }
-juce::String GRMotionProcessor::midiLearnInfo (const juce::String& id) const
+juce::String ShoalsProcessor::midiLearnInfo (const juce::String& id) const
 {
     const int idx = paramIndex (id);
     for (int cc = 0; cc < 128; ++cc) if (ccMap[(size_t) cc].load() == idx) return "CC " + juce::String (cc);
@@ -665,7 +665,7 @@ juce::String GRMotionProcessor::midiLearnInfo (const juce::String& id) const
 //==============================================================================
 // Sample
 //==============================================================================
-bool GRMotionProcessor::loadSample (const juce::File& file)
+bool ShoalsProcessor::loadSample (const juce::File& file)
 {
     std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
     if (reader == nullptr || reader->lengthInSamples < 16) return false;
@@ -703,7 +703,7 @@ bool GRMotionProcessor::loadSample (const juce::File& file)
 //==============================================================================
 // State
 //==============================================================================
-void GRMotionProcessor::getStateInformation (juce::MemoryBlock& dest)
+void ShoalsProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("samplePath", samplePath, nullptr);
@@ -738,7 +738,7 @@ void GRMotionProcessor::getStateInformation (juce::MemoryBlock& dest)
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
-void GRMotionProcessor::setStateInformation (const void* data, int size)
+void ShoalsProcessor::setStateInformation (const void* data, int size)
 {
     auto xml = getXmlFromBinary (data, size);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return;
@@ -773,15 +773,15 @@ void GRMotionProcessor::setStateInformation (const void* data, int size)
     if (onSoundChanged) onSoundChanged();
 }
 
-juce::AudioProcessorEditor* GRMotionProcessor::createEditor()
+juce::AudioProcessorEditor* ShoalsProcessor::createEditor()
 {
-   #if GRM_NO_EDITOR
+   #if SHOALS_NO_EDITOR
     return nullptr;
    #else
-    return new GRMotionEditor (*this);
+    return new ShoalsEditor (*this);
    #endif
 }
 
-#if ! GRM_NO_EDITOR
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new GRMotionProcessor(); }
+#if ! SHOALS_NO_EDITOR
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ShoalsProcessor(); }
 #endif

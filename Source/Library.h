@@ -1,11 +1,11 @@
-// GR Motion (Life Pass Filter) — sounds, the User library file shared by every instance, export / import.
+// Shoals (Life Pass Filter) — sounds, the User library file shared by every instance, export / import.
 #pragma once
 
 #include <juce_core/juce_core.h>
 #include <map>
 #include <vector>
 
-namespace grm
+namespace shoals
 {
 using Sound = std::map<juce::String, float>;   // parameter ID -> real value
 
@@ -37,18 +37,18 @@ public:
     Library()
     {
         dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                  .getChildFile ("LPF").getChildFile ("GR Motion");
+                  .getChildFile ("LPF").getChildFile ("Shoals");
         for (int b = 0; b < kStartBanks; ++b) banks.push_back ({ "User " + juce::String (b + 1), {} });
         load();
     }
 
-    juce::File file() const         { return dir.getChildFile ("GR Motion user banks.json"); }
-    juce::File previousFile() const { return dir.getChildFile ("GR Motion user banks previous.json"); }
+    juce::File file() const         { return dir.getChildFile ("Shoals user banks.json"); }
+    juce::File previousFile() const { return dir.getChildFile ("Shoals user banks previous.json"); }
 
     std::vector<Bank> banks;
     std::vector<Cell> kept;
     juce::String message;            // last problem, shown in the Banks title row
-    bool readOnly = false;           // made by a newer GR Motion
+    bool readOnly = false;           // made by a newer Shoals
     bool writeFailed = false;
 
     //--------------------------------------------------------------------------
@@ -60,13 +60,13 @@ public:
         if (! isLibrary (parsed))
         {
             // damaged: keep it aside and use the previous copy
-            file().copyFileTo (dir.getChildFile ("GR Motion user banks damaged.json"));
+            file().copyFileTo (dir.getChildFile ("Shoals user banks damaged.json"));
             parsed = juce::JSON::parse (previousFile().loadFileAsString());
             message = "The library file was damaged: the previous copy is used.";
             if (! isLibrary (parsed)) return;
         }
         readOnly = (int) parsed["version"] > kVersion;
-        if (readOnly) message = "This library was made by a newer GR Motion: not changed here.";
+        if (readOnly) message = "This library was made by a newer Shoals: not changed here.";
         fromVar (parsed);
     }
 
@@ -162,7 +162,7 @@ public:
         const auto text = f.loadFileAsString();
         if (text.isEmpty()) return "Import: not a text file";
         const auto v = juce::JSON::parse (text);
-        if (! isLibrary (v)) return "Import: not a GR Motion file";
+        if (! isLibrary (v)) return "Import: not a Shoals file";
         Library other (true);
         other.fromVar (v);
         int added = 0;
@@ -193,7 +193,7 @@ private:
 
     static bool isLibrary (const juce::var& v)
     {
-        return v.isObject() && v["format"].toString() == "GR Motion library" && v["banks"].isArray();
+        return v.isObject() && v["format"].toString() == "Shoals library" && v["banks"].isArray();
     }
 
     int countSounds() const { int n = 0; for (auto& b : banks) n += (int) b.cells.size(); return n; }
@@ -221,7 +221,7 @@ private:
     juce::var toVar() const
     {
         auto* root = new juce::DynamicObject();
-        root->setProperty ("format", "GR Motion library");
+        root->setProperty ("format", "Shoals library");
         root->setProperty ("version", kVersion);
         juce::Array<juce::var> arr;
         for (auto& b : banks)
@@ -256,4 +256,4 @@ private:
     std::vector<Bank> undoBanks;
     std::vector<Cell> undoKept;
 };
-} // namespace grm
+} // namespace shoals
