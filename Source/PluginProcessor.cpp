@@ -56,7 +56,7 @@ namespace
         static const juce::StringArray ids = []
         {
             juce::StringArray a { "drone", "fadeIn", "fadeOut", "padX", "padY", "glide", "lockLoc", "lockPitch", "out",
-                                  "freezeAll", "output", "placeBy", "height", "spWidth", "scatter", "rotate",
+                                  "freezeAll", "fitSample", "output", "placeBy", "height", "spWidth", "scatter", "rotate",
                                   "frontCentre", "useCentre", "lfe" };
             for (int k = 1; k <= kStreams; ++k)
                 for (auto f : { "level", "az", "el" }) a.add ("s" + juce::String (k) + "_" + f);
@@ -114,6 +114,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
     add (new API (pid ("locSeed"), "Locations Seed", 1, 9999, 1));
     add (new APC (pid ("scanShape"), "Scan Shape", scanShapeNames(), 0));
     add (new APC (pid ("edges"), "Edges", edgesNames(), 1));
+    add (new APB (pid ("fitSample"), "Fit To Sample", true));
 
     // Per stream rows: Wander
     add (new APF (pid ("wTone"), "Wander Tone", NR (0.0f, 100.0f, 0.1f), 0.0f, pctAttr()));
@@ -330,6 +331,7 @@ void ShoalsProcessor::readParams (Params& p) const
     p.pitchCont = b ("pitchCont"); p.playheadMode = i ("phMode"); p.lfoSmooth = f ("lfoSmooth");
     p.output = i ("output"); p.placeBy = i ("placeBy"); p.height = i ("height");
     p.spWidth = f ("spWidth"); p.scatter = f ("scatter"); p.rotate = f ("rotate");
+    p.fitSample = b ("fitSample");
     p.frontCentre = b ("frontCentre"); p.useCentre = b ("useCentre"); p.lfe = b ("lfe");
 }
 

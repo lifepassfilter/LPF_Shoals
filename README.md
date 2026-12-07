@@ -17,7 +17,7 @@ the factory sounds here are new.
 - **Playhead**: Location, Speed (still near the top, real time half way, 80 x at the ends), Freeze, Freeze all.
 - **Streams**: Streams (1-9), Jitter, Jump, Distance +/-, Density and Grain Hz overrides, Scan +/-, Shape (hann, gauss, triangle, trapezoid, perc), and per stream: pitch, octave, cents, own speed, density, jitter, jump, loop width, offset, tone, volume, shape, scan.
 - **Per stream** bars (Tone, Volume, Density, Speed) with a **Wander** amount per row.
-- **Locations**: Distance, Width, Amount, distribution (even, cluster, random), Seed, Shuffle, scan shape (ramp, triangle, random), edges (clamp, wrap, fold).
+- **Locations**: Distance, Width, Amount, distribution (even, cluster, random), Seed, Shuffle, scan shape (ramp, triangle, random), edges (clamp, wrap, fold), and **Fit to sample** (on by default: when the streams reach further than the sample is long, places, loop widths and jumps shrink in proportion, so any sound works on a short sample).
 - **Motion**: swell, breathe, pulse, wave; Amount, Drift, Rate, Rest, Couple (fill / thin, object / texture), Cpl voices, Wave width and direction, Floor, Size; Motion moves volume, scan, density, tone.
 - **LFOs**: Pitch (per grain or continuous), Playhead (Speed or Pos), Bottom drift, Top drift; sine, pulse, saw, s/h; Smooth.
 - **Space / Tone**: Spread, Width, Tone, Age (wow, flutter, scrape, drift, dropouts).

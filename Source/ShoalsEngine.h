@@ -156,6 +156,7 @@ struct Params
     int   output = 0, placeBy = PlaceSpread, height = HFlat;
     float spWidth = 1.0f, scatter = 0.0f, rotate = 0.0f;
     bool  frontCentre = false, useCentre = true, lfe = false;
+    bool  fitSample = true;
 };
 
 //==============================================================================
@@ -361,7 +362,7 @@ public:
     std::array<std::atomic<float>, kMaxGrains> viewGrainPos, viewGrainAz, viewGrainEl;
     std::array<std::atomic<float>, kLfos>      viewLfo;
     std::atomic<float> viewPlayhead { 0 }, viewSpeedX { 0 }, viewScanMin { 0 }, viewScanMax { 0 };
-    std::atomic<float> viewSampleSeconds { 0 };
+    std::atomic<float> viewSampleSeconds { 0 }, viewFit { 1 };
     std::atomic<int>   viewOutChannels { 2 }, viewTrackChannels { 2 }, viewNote { -1 };
     std::atomic<bool>  viewAsleep { false }, hasSample { false };
     std::atomic<float> viewPeak { 0 };
@@ -618,7 +619,6 @@ private:
         const double lenSec = L / fileSr;
         for (int k = 0; k < kStreams; ++k)
         {
-            auto& st = streams[(size_t) k];
             const auto& sp = cur.s[k];
             const double fan = ((double) k - (nAct - 1) * 0.5) * spacing;
             double target = fan;
@@ -637,16 +637,37 @@ private:
                 off += (amount - 1.0) * (anywhere - off);
             }
             off = (off + sp.offset) * distScale + posLfoSec;
-            const double slideA = 1.0 - std::exp (-dt / juce::jmax (0.08, (double) p.glide * 0.25));
-            if (! st.offsetInit || snapped) { st.offsetSm = off; st.offsetInit = true; }
-            else if (! hold) st.offsetSm += (off - st.offsetSm) * slideA;
 
             // loop width: 0.5 = the streams' own sizes, lower toward a point, higher toward the whole sample
             double w = juce::jmax (0.002, (double) sp.width);
             const double lw = juce::jlimit (0.0f, 1.0f, cur.locWidth);
             if (lw < 0.5) w *= juce::jmax (0.004, lw / 0.5);
             else { const double u = (lw - 0.5) / 0.5; w += (lenSec - w) * u * u; }
-            st.loopLen = juce::jlimit (16.0, L, w * fileSr);
+            offRaw[k] = off;
+            wRaw[k] = juce::jmin (w, lenSec);
+        }
+
+        // Fit to sample: when the streams reach further than the sample is long, everything
+        // (places, loop widths, jumps) shrinks in proportion, so a short sample is read the way
+        // a long one would be, never wrapping streams over each other.
+        {
+            double reach = 0.0;
+            for (int k = 0; k < nAct; ++k)
+                reach = juce::jmax (reach, std::abs (offRaw[k]) + wRaw[k] * 0.5 + (double) (cur.jump + cur.s[k].jump));
+            const double room = lenSec * 0.95;
+            const double target = (p.fitSample && reach * 2.0 > room) ? room / (reach * 2.0) : 1.0;
+            const double fa = 1.0 - std::exp (-dt / 0.25);
+            fitScale = snapped ? target : fitScale + (target - fitScale) * fa;
+            viewFit.store ((float) fitScale);
+        }
+        for (int k = 0; k < kStreams; ++k)
+        {
+            auto& st = streams[(size_t) k];
+            const double off = offRaw[k] * fitScale;
+            const double slideA = 1.0 - std::exp (-dt / juce::jmax (0.08, (double) p.glide * 0.25));
+            if (! st.offsetInit || snapped) { st.offsetSm = off; st.offsetInit = true; }
+            else if (! hold) st.offsetSm += (off - st.offsetSm) * slideA;
+            st.loopLen = juce::jlimit (16.0, L, juce::jmax (0.002, wRaw[k] * fitScale) * fileSr);
             st.centre = playhead + st.offsetSm * fileSr;
         }
 
@@ -803,7 +824,7 @@ private:
             const float dens = juce::jlimit (0.05f, 12.0f, baseDens * st.densMul);
             st.grainLen = juce::jlimit (0.002f, 8.0f, dens / st.grainRate);
             st.jitTotal = juce::jmin (1.0f, jitGlobal) + sp.jit;
-            st.jumpSec  = cur.jump + sp.jump;
+            st.jumpSec  = (float) ((cur.jump + sp.jump) * fitScale);
             st.scanX    = hold ? 0.0f : cur.scan * sp.scan * st.scanMul + wSpd;
             st.lvl = lvl;
 
@@ -1065,6 +1086,7 @@ private:
     std::array<int, kLfos>   lfoShapeNow {};
     float  pitchLfoNow = 0.0f, contRateMul = 1.0f;
     float  hzHold = 0.0f, hzW = 0.0f, densHold = 0.0f, densW = 0.0f;
+    double fitScale = 1.0, offRaw[kStreams] {}, wRaw[kStreams] {};
 
     float  ageAmount = 0.0f, ageRateMul = 1.0f, ageDark = 0.0f, ageDarkA = 0.3f, ageGain = 1.0f;
     float  wowPh = 0.0f, flutPh = 0.0f, scrapeZ = 0.0f, dropDepth = 0.0f;

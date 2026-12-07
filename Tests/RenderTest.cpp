@@ -217,6 +217,48 @@ int main()
         render (proc, 1.0, 2);
     }
 
+    // ---- Fit to sample: a 0.6 s sample with a sound spread over seconds
+    {
+        const double sr = 48000.0;
+        const int len = (int) (sr * 0.6);
+        juce::AudioBuffer<float> b (1, len);
+        for (int i = 0; i < len; ++i) b.setSample (0, i, 0.4f * (float) std::sin (0.05 * i));
+        auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("shoals_short.wav");
+        f.deleteFile();
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> os (f.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 1, 24, {}, 0));
+            if (w != nullptr) { os.release(); w->writeFromAudioSampleBuffer (b, 0, len); }
+        }
+        auto spanOf = [&proc]
+        {
+            float lo = 1e9f, hi = -1e9f;
+            const int n = (int) proc.getParam ("streams");
+            for (int k = 0; k < n; ++k)
+            {
+                auto& v = proc.engine.viewStreams[(size_t) k];
+                lo = juce::jmin (lo, v.loopStart.load()); hi = juce::jmax (hi, v.loopStart.load() + v.loopLen.load());
+            }
+            return hi - lo;
+        };
+        proc.loadSample (f);
+        for (int i = 0; i < proc.numFactorySounds(); ++i) if (proc.factoryCell (i).name == "Drift Wide Fifths") proc.chooseFactory (i);
+        setP (proc, "glide", 0.0f);
+        setP (proc, "fitSample", 0.0f);
+        render (proc, 1.0, 2);
+        const float spanOff = spanOf();
+        setP (proc, "fitSample", 1.0f);
+        const auto r = render (proc, 2.0, 2);
+        const float spanOn = spanOf();
+        check (spanOff > 1.5f && spanOn <= 1.0f, "Fit to sample: the streams' span goes from " + juce::String (spanOff, 1)
+               + " to " + juce::String (spanOn, 2) + " sample lengths (fitted " + juce::String (proc.engine.viewFit.load(), 2) + " x)");
+        check (r.finite && sounding (r) == 2, "Fit to sample: a 0.6 s sample sounds");
+        f.deleteFile();
+        proc.loadSample (sampleFile);
+        setP (proc, "glide", 2.0f);
+    }
+
     // ---- determinism: the same settings render the same samples
     {
         auto make = [&sampleFile] (juce::AudioBuffer<float>& out)

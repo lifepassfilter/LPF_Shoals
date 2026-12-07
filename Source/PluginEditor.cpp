@@ -834,6 +834,8 @@ void MapView::paint (juce::Graphics& g)
           << (frozen ? juce::String ("frozen") : juce::String (proc.engine.viewSpeedX.load(), 2) + " x")
           << dot << "scan " << juce::String (proc.engine.viewScanMin.load(), 2) << " .. " << juce::String (proc.engine.viewScanMax.load(), 2) << " x"
           << dot << "distance " << juce::String (paramVal (proc, "distance"), 2) << " s";
+        const float fit = proc.engine.viewFit.load();
+        if (fit < 0.99f) s << dot << "fitted " << juce::String (fit, 2) << " x";
         g.drawText (s, status, juce::Justification::centredLeft);
     }
     if (displayRate > 0)
@@ -2017,6 +2019,7 @@ Content::Content (ShoalsProcessor& p, Settings& s)
     shuffle.button.onClick = [this] { proc.shuffle(); announce ("Shuffled"); };
     locS.add<Choice> (p, "scanShape", "Scan shape");
     locS.add<Choice> (p, "edges", "Edges");
+    locS.add<Toggle> (p, "fitSample", "Fit to sample");
     auto& undoL = locS.add<Action> ("undoLoops", "Loops", "UNDO", "Undo loop change", "Takes back the last loop change made on the map (60 steps).");
     undoL.button.onClick = [this] { if (proc.undoLoops()) announce ("Loop change undone"); };
     auto& macros = locS.add<Action> ("toMacros", "Own loops", "TO MACROS", "Loops to macros", "Clears every stream's own offset and gives them one width, so the loops follow the All tab and this page again.");

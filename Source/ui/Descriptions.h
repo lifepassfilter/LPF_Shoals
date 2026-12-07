@@ -65,6 +65,7 @@ inline juce::String describe (juce::String id)
         { "distribution", "Where the streams go: evenly spaced, in clusters, or at random places." },
         { "locSeed",   "Picks a different layout for cluster and random. Shuffle steps it." },
         { "scanShape", "The path of the reading point through its loop: ramp, back and forth (triangle), or random." },
+        { "fitSample", "On: when the streams reach further than the sample is long, places, loop widths and jumps shrink in proportion, so short samples are read fully and any sound works with any sample." },
         { "edges",     "What happens at the ends of the sample: clamp keeps loops inside, wrap goes round, fold reflects." },
         // motion
         { "mType",     "How every stream rises and falls: swell (to silence and back), breathe (never silent), pulse (short rises), wave (the streams take turns)." },
