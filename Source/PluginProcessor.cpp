@@ -215,10 +215,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
     return { p.begin(), p.end() };
 }
 
+// VST3 cannot describe a bus of "N discrete channels" (JUCE has no VST3 speaker
+// arrangement for it), so a host such as Reaper falls back to stereo. An Ambisonics bus
+// of the same size (or the next size up) is describable and gives the host plain
+// channels 1..N, in order. AU and the standalone app keep plain discrete channels.
+static juce::AudioChannelSet defaultOutputBus (int channels)
+{
+    if (juce::PluginHostType::getPluginLoadedAs() == juce::AudioProcessor::wrapperType_VST3)
+        for (int order = 1; order <= 7; ++order)
+            if ((order + 1) * (order + 1) >= channels)
+                return juce::AudioChannelSet::ambisonic (order);
+    return juce::AudioChannelSet::discreteChannels (channels);
+}
+
 //==============================================================================
 ShoalsProcessor::ShoalsProcessor()
     : AudioProcessor (BusesProperties()
-                          .withOutput ("Output", juce::AudioChannelSet::discreteChannels (kMaxOut), true)),
+                          .withOutput ("Output", defaultOutputBus (kMaxOut), true)),
       apvts (*this, nullptr, "SHOALS", createLayout())
 {
     formatManager.registerBasicFormats();
@@ -264,7 +277,8 @@ const shoals::Cell& ShoalsProcessor::factoryCell (int index) const
 bool ShoalsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return ! out.isDisabled() && out.size() <= kMaxOut && layouts.getMainInputChannelSet().isDisabled();
+    // up to 25: in VST3 the 20 outputs sit on a 25-channel (4th-order Ambisonics) bus, the last 5 stay silent
+    return ! out.isDisabled() && out.size() <= 25 && layouts.getMainInputChannelSet().isDisabled();
 }
 
 void ShoalsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
