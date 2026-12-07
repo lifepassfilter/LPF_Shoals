@@ -279,7 +279,12 @@ bool ShoalsProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
     // up to 25: in VST3 the 20 outputs sit on a 25-channel (4th-order Ambisonics) bus, the last 5 stay silent
-    return ! out.isDisabled() && out.size() <= 25 && layouts.getMainInputChannelSet().isDisabled();
+    if (out.isDisabled() || out.size() > 25 || ! layouts.getMainInputChannelSet().isDisabled()) return false;
+    // VST3: keep the full-width bus. Reaper asks for stereo when the plugin is inserted; if we
+    // accepted, the plugin would stay at 2 outputs. Refusing keeps the default bus, and the
+    // host routes outputs 1..N to the track channels.
+    if (wrapperType == wrapperType_VST3 && out != defaultOutputBus (kMaxOut)) return false;
+    return true;
 }
 
 void ShoalsProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
