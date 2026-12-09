@@ -15,15 +15,15 @@ the factory sounds here are new.
 
 - **One sample, nine streams.** Any wav / aif / flac / ogg / mp3, any sample rate (it always plays at its own pitch), up to 10 minutes. Drop it on the window or use LOAD SAMPLE.
 - **Playhead**: Location, Speed (still near the top, real time half way, 80 x at the ends), Freeze, Freeze all.
-- **Streams**: Streams (1-9), Jitter, Jump, Distance +/-, Density and Grain Hz overrides, Scan +/-, Shape (hann, gauss, triangle, trapezoid, perc), and per stream: pitch, octave, cents, own speed, density, jitter, jump, loop width, offset, tone, volume, shape, scan.
-- **Per stream** bars (Tone, Volume, Density, Speed) with a **Wander** amount per row, and **mute / solo** for each stream (Alt-click a solo: that stream alone).
+- **Streams**: Streams (1-9), Jitter, Jump, Distance +/-, Density and Grain Hz overrides, Scan +/-, Shape (hann, gauss, triangle, trapezoid, perc), **Pitch mode** (Warp: pitch and time apart; Tape: a stream played lower also reads its loop slower, like a slowed-down tape, with Tape grains to slow the grain clock too), and per stream: pitch, octave, cents, own speed, density, jitter, jump, loop width, offset, tone, volume, shape, scan, direction, height, mute, solo, freeze.
+- **Mute / Solo / Freeze per stream** (M S F on each lane of the map, and on each stream tab): mute and solo fade in 12 ms and are kept with the project; **Freeze** keeps a stream's loop where it is while the playhead travels on, **Hold** stops its reading point too. Alt-click a solo: that stream alone; right-click the column to clear.
 - **Locations**: Distance, Width, Amount, distribution (even, cluster, random), Seed, Shuffle, scan shape (ramp, triangle, random), edges (clamp, wrap, fold), and **Fit to sample** (on by default: when the streams reach further than the sample is long, places, loop widths and jumps shrink in proportion, so any sound works on a short sample).
-- **Motion**: swell, breathe, pulse, wave; Amount, Drift, Rate, Rest, Couple (fill / thin, object / texture), Cpl voices, Wave width and direction, Floor, Size; Motion moves volume, scan, density, tone.
-- **LFOs**: Pitch (per grain or continuous), Playhead (Speed or Pos), Bottom drift, Top drift; sine, pulse, saw, s/h; Smooth.
+- **Motion**: swell, breathe, pulse, wave; Amount, Drift, Rate, Rest, Couple (fill / thin, object / texture), Cpl voices, Wave width and direction, Floor, Size; Motion moves volume, scan, density, tone; **Wander** of tone, volume, density and scan per stream.
+- **LFOs**: Pitch (per grain or continuous), Playhead (Speed or Pos), Bottom drift, Top drift; sine, pulse, saw, s/h; Smooth. Per stream: **Phase** (0 = together, 100 % = spread along the cycle), **Rate var** (each stream its own speed) and the **streams** each LFO moves.
 - **Space / Tone**: Spread, Width, Tone, Age (wow, flutter, scrape, drift, dropouts).
-- **XY pad** with four corner sounds, Glide, Lock loc, Lock pitch, Back. X and Y are automatable.
+- **XY pad**: STORE the sound playing now in A, B, C or D, then drag the dot to morph between the stored corners (nothing happens before a store). Click a letter to go to that corner, double-click to name it. Glide, Lock loc, Lock pitch, Back. X and Y are automatable. **Pad sets** keep the four corners together in the library.
 - **MIDI**: C3 (note 60) = original pitch, last note wins, notes glide at the Glide time. Drone off: the instrument sounds only while a note is held and rests (almost no CPU) between notes.
-- **Banks**: 30 factory sounds in 7 families; User banks (8 to start, up to 32 banks of 12 cells) in one library file shared by every instance; Save, Save new, Name, Copy, Paste, Delete, Reset, Undo, Keep, Export, Import; pad corners A-D.
+- **Preset menu** (click the sound's name): 30 factory sounds in 7 families, User banks (8 to start, up to 32 banks of 12 sounds) and Kept sounds in one library file shared by every instance; Save, Save as new, Rename, Delete, pad sets, Undo, Export, Import, Show the library file.
 - **The map**: the whole sample, then one lane per stream with its loop, reading point and grains. Drag a loop to move it, an edge to resize it, double-click to reset; Undo (60 steps) and Loops to macros.
 
 ## Multichannel (SPACE & OUT page)
@@ -81,7 +81,7 @@ Export to share banks. The session keeps the sound that plays, the pad corners a
 
 Themes (Dusk, Daylight, High contrast, Night), colour-blind palettes, Atkinson Hyperlegible or
 OpenDyslexic, UI size 100-150 %, reduced motion, hints bar, full keyboard control (Tab, arrows,
-Delete to reset, M for MIDI learn, `[` `]` to step sounds, F / Shift+F to freeze, Ctrl+1-7 for
+Delete to reset, M for MIDI learn, `[` `]` to step sounds, F / Shift+F to freeze, Ctrl+1-5 for
 pages), and screen-reader titles and descriptions for every control.
 
 ## License

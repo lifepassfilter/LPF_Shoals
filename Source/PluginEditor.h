@@ -165,21 +165,26 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
     void focusGained (FocusChangeType) override;
     void focusLost (FocusChangeType) override { repaint(); }
     juce::String valueText() const;
+    void goToCorner (int c);
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 private:
     void timerCallback() override { repaint(); }
     juce::Rectangle<float> padArea() const;
+    juce::Rectangle<float> cornerBox (int c) const;
+    int cornerAt (juce::Point<float>) const;
     void set (const juce::MouseEvent&);
     void nudge (float dx, float dy);
     ShoalsProcessor& proc;
     juce::RangedAudioParameter& px;
     juce::RangedAudioParameter& py;
     juce::Point<float> shown { 1.0f, 1.0f };
+    bool gesture = false;
 };
 
 //==============================================================================
@@ -203,6 +208,8 @@ private:
     float xFor (double frac) const;
     double fracFor (float x) const;
     int hit (juce::Point<float>, int& part) const;     // part: 0 body, -1 left edge, 1 right edge
+    juce::Rectangle<float> msfBox (int k, int which) const;   // 0 mute, 1 solo, 2 freeze
+    bool msfClick (const juce::MouseEvent&);
     ShoalsProcessor& proc;
     double viewStart = 0.0, viewLen = 1.0;              // fractions of the sample
     int dragStream = -1, dragPart = 0;
@@ -247,33 +254,27 @@ private:
 };
 
 //==============================================================================
-// Per stream: one row of nine bars; draw to set the streams differently.
-class BarEditor : public juce::Component, private juce::Timer
+// Nine small switches: which streams an LFO moves
+class StreamMask : public juce::Component, private juce::Timer
 {
 public:
-    explicit BarEditor (ShoalsProcessor&);
-    void setRow (int r) { row = r; repaint(); }
-    int  getRow() const { return row; }
+    StreamMask (ShoalsProcessor&, const juce::String& paramID, const juce::String& title);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseUp (const juce::MouseEvent&) override;
-    void mouseMove (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override;
     bool keyPressed (const juce::KeyPress&) override;
-    void focusGained (FocusChangeType) override;
+    void focusGained (FocusChangeType) override { repaint(); }
     void focusLost (FocusChangeType) override { repaint(); }
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
-    juce::String readout() const;
-    juce::String paramFor (int k) const;
-    int selected = 0, hover = -1;
+    juce::String valueText() const;
 private:
     void timerCallback() override { repaint(); }
-    void drawAt (juce::Point<float>);
-    juce::Rectangle<float> barsArea() const { return getLocalBounds().toFloat().reduced (8.0f, 6.0f); }
+    void toggle (int k);
+    int  maskNow() const;
+    juce::Rectangle<float> box (int k) const;
     ShoalsProcessor& proc;
-    int row = 0;
-    std::set<int> touched;
+    juce::String id;
+    int sel = 0;
 };
 
 class LfoTrace : public juce::Component, private juce::Timer
@@ -287,65 +288,6 @@ private:
     int k;
     std::array<float, 120> hist {};
     int head = 0;
-};
-
-//==============================================================================
-// Banks: Factory and User sounds, saving, pad corners, export / import
-class BanksPage : public juce::Component, private juce::Timer
-{
-public:
-    explicit BanksPage (ShoalsProcessor&);
-    ~BanksPage() override;
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void refresh();
-    bool showingUser = false;
-private:
-    struct BankModel : public juce::ListBoxModel
-    {
-        BanksPage& o;
-        explicit BankModel (BanksPage& p) : o (p) {}
-        int getNumRows() override;
-        void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
-        void selectedRowsChanged (int) override;
-        juce::String getNameForRow (int) override;
-    };
-    struct CellModel : public juce::ListBoxModel
-    {
-        BanksPage& o;
-        explicit CellModel (BanksPage& p) : o (p) {}
-        int getNumRows() override;
-        void paintListBoxItem (int, juce::Graphics&, int, int, bool) override;
-        void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override;
-        void returnKeyPressed (int) override;
-        juce::String getNameForRow (int) override;
-    };
-    void timerCallback() override;
-    const shoals::Cell* chosenCell() const;
-    int  bankCount() const;
-    const std::vector<shoals::Cell>* cellsOf (int bank) const;
-    void apply();
-    void say (const juce::String&);
-    bool confirm (juce::TextButton&, const juce::String& what);
-    juce::String cornerLetterFor (const shoals::Cell&) const;
-
-    ShoalsProcessor& proc;
-    BankModel bankModel { *this };
-    CellModel cellModel { *this };
-    juce::ListBox bankList { "Banks", &bankModel }, cellList { "Sounds", &cellModel };
-    juce::TextButton userBtn { "USER" }, factoryBtn { "FACTORY" },
-                     applyBtn { "APPLY" }, saveBtn { "SAVE" }, saveNewBtn { "SAVE NEW" }, nameBtn { "NAME" },
-                     resetBtn { "RESET" }, copyBtn { "COPY" }, pasteBtn { "PASTE" }, deleteBtn { "DELETE" },
-                     undoBtn { "UNDO" }, cellNowBtn { "TAKE: CELL" }, exportBtn { "EXPORT" }, importBtn { "IMPORT" };
-    std::array<juce::TextButton, 4> cornerBtns;
-    int bank = 0, lastUserBank = 0;
-    bool takeNow = false;
-    std::optional<shoals::Cell> clipboard;
-    juce::TextButton* armed = nullptr;
-    juce::uint32 armedAt = 0;
-    juce::String status;
-    juce::uint32 statusAt = 0;
-    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 //==============================================================================
@@ -419,6 +361,13 @@ public:
     void showStream (int);   // -1 = All
     void loadDialog();
     void soundChanged();
+    void showPresetMenu();
+
+    // dialogs, for the preset menu and the pad
+    void askText (const juce::String& title, const juce::String& message, const juce::String& initial,
+                  std::function<void (const juce::String&)> done, const juce::StringArray& choices = {},
+                  int initialChoice = 0, std::function<void (const juce::String&, int)> doneWithChoice = nullptr);
+    void confirmThen (const juce::String& title, const juce::String& message, std::function<void()> done);
 
 private:
     void timerCallback() override;
@@ -435,46 +384,40 @@ private:
 
     // top bar
     juce::TextButton prevBtn { "<" }, nextBtn { ">" }, keepBtn { "KEEP" }, undoSoundBtn { "UNDO" },
-                     loadBtn { "LOAD SAMPLE" }, banksBtn { "BANKS" }, displayBtn { "DISPLAY" }, helpBtn { "HELP" };
-    juce::Label soundLabel;
+                     loadBtn { "LOAD SAMPLE" }, displayBtn { "DISPLAY" }, helpBtn { "HELP" };
+    juce::TextButton soundBtn;                         // the sound's name: opens the preset menu
 
     // play column
     Toggle droneT, lockLocT, lockPitchT;
     Knob xK, yK, glideK, fadeInK, fadeOutK;
     juce::TextButton backBtn { "BACK" };
+    std::array<juce::TextButton, 4> storeBtns;
 
     // pages
-    juce::TextButton tabStreams { "STREAMS" }, tabPer { "PER STREAM" }, tabLoc { "LOCATIONS" }, tabMotion { "MOTION" },
-                     tabLfo { "LFOS" }, tabSpace { "SPACE & OUT" }, tabBanks { "BANKS" };
+    juce::TextButton tabStreams { "STREAMS" }, tabLoc { "LOCATIONS" }, tabMotion { "MOTION" },
+                     tabLfo { "LFOS" }, tabSpace { "SPACE & OUT" };
     std::array<juce::TextButton, 10> streamTabs;      // ALL, 1..9
     Section allS { "01", "ALL STREAMS", 8, 92, 96 };
     std::array<std::unique_ptr<Section>, shoals::kStreams> streamS;
     ShapeView allShape;
     std::array<std::unique_ptr<ShapeView>, shoals::kStreams> streamShape;
-    Section perS { "02", "PER STREAM", 1, 120, 96 };
-    BarEditor bars;
-    std::array<juce::TextButton, 4> rowBtns;
-    std::array<std::unique_ptr<Knob>, 4> wanderK;
-    std::array<juce::TextButton, shoals::kStreams> muteB, soloB;
-    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> msAtt;
-    juce::TextButton clearMsBtn { "CLEAR M / S" };
-    Section locS { "03", "LOCATIONS", 6, 104, 96 };
-    Section motionS { "04", "MOTION", 9, 96, 96 };
-    Section lfoS { "05", "LFOS", 1, 100, 96 };
+    Section locS { "02", "LOCATIONS", 6, 104, 96 };
+    Section motionS { "03", "MOTION", 11, 96, 96 };
+    Section lfoS { "04", "LFOS", 1, 100, 96 };
     struct LfoRow
     {
         std::unique_ptr<Toggle> on;
         std::unique_ptr<Choice> shape, mode;
-        std::unique_ptr<Knob> rate, depth, centre, posDepth, posCentre;
+        std::unique_ptr<Knob> rate, depth, centre, posDepth, posCentre, phase, ratevar;
         std::unique_ptr<Toggle> cont;
+        std::unique_ptr<StreamMask> mask;
         std::unique_ptr<LfoTrace> trace;
     };
     std::array<LfoRow, shoals::kLfos> lfoRows;
     std::unique_ptr<Knob> smoothK;
-    Section toneS { "06", "SPACE / TONE / OUT", 5, 92, 96 };
-    Section multiS { "07", "MULTICHANNEL", 5, 112, 84 };
-    Section fadersS { "08", "STREAM FADERS", 9, 64, 96 };
-    BanksPage banks;
+    Section toneS { "05", "SPACE / TONE / OUT", 5, 92, 96 };
+    Section multiS { "06", "MULTICHANNEL", 5, 112, 84 };
+    Section fadersS { "07", "STREAM FADERS", 9, 64, 96 };
 
     Knob* waveWK = nullptr; Knob* waveDirK = nullptr; Knob* floorK = nullptr; Knob* cplVoicesK = nullptr;
 

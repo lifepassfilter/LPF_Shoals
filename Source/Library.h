@@ -2,6 +2,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include <array>
 #include <map>
 #include <vector>
 
@@ -11,6 +12,7 @@ using Sound = std::map<juce::String, float>;   // parameter ID -> real value
 
 struct Cell { juce::String name; Sound sound; };
 struct Bank { juce::String name; std::vector<Cell> cells; };
+struct PadSet { juce::String name; std::array<Cell, 4> corners; };   // the four pad corners together
 constexpr int kCellsPerBank = 12, kMaxUserBanks = 32, kStartBanks = 8;
 
 inline juce::var soundToVar (const Sound& s)
@@ -47,6 +49,7 @@ public:
 
     std::vector<Bank> banks;
     std::vector<Cell> kept;
+    std::vector<PadSet> padSets;
     juce::String message;            // last problem, shown in the Banks title row
     bool readOnly = false;           // made by a newer Shoals
     bool writeFailed = false;
@@ -96,12 +99,12 @@ public:
     // Undo of the last edit (any bank or corner change), until the next one
     void remember (const juce::String& what)
     {
-        undoBanks = banks; undoKept = kept; undoWhat = what; hasUndo = true;
+        undoBanks = banks; undoKept = kept; undoPads = padSets; undoWhat = what; hasUndo = true;
     }
     bool undo()
     {
         if (! hasUndo) return false;
-        std::swap (banks, undoBanks); std::swap (kept, undoKept);
+        std::swap (banks, undoBanks); std::swap (kept, undoKept); std::swap (padSets, undoPads);
         save();
         return true;
     }
@@ -149,6 +152,15 @@ public:
         }
     }
 
+    juce::String uniquePadSetName (juce::String base) const
+    {
+        base = base.trim();
+        if (base.isEmpty()) base = "Pad set";
+        auto used = [this] (const juce::String& n) { for (auto& p : padSets) if (p.name == n) return true; return false; };
+        if (! used (base)) return base;
+        for (int n = 2;; ++n) if (! used (base + " " + juce::String (n))) return base + " " + juce::String (n);
+    }
+
     //--------------------------------------------------------------------------
     juce::String exportTo (const juce::File& f) const
     {
@@ -182,6 +194,7 @@ public:
             banks[(size_t) target].cells = ob.cells;
             added += (int) ob.cells.size();
         }
+        for (auto& ps : other.padSets) { auto copy = ps; copy.name = uniquePadSetName (ps.name); padSets.push_back (copy); ++added; }
         if (added == 0) return "Import: no sounds in this file";
         save();
         return "Imported " + juce::String (added) + " sounds.";
@@ -233,6 +246,15 @@ private:
         }
         root->setProperty ("banks", arr);
         root->setProperty ("kept", cellsToVar (kept));
+        juce::Array<juce::var> pads;
+        for (auto& ps : padSets)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("name", ps.name);
+            o->setProperty ("corners", cellsToVar ({ ps.corners.begin(), ps.corners.end() }));
+            pads.add (juce::var (o));
+        }
+        root->setProperty ("padSets", pads);
         return juce::var (root);
     }
 
@@ -249,11 +271,21 @@ private:
             }
         while ((int) banks.size() < kStartBanks) banks.push_back ({ "User " + juce::String (banks.size() + 1), {} });
         kept = varToCells (v["kept"]);
+        padSets.clear();
+        if (auto* a = v["padSets"].getArray())
+            for (auto& ps : *a)
+            {
+                PadSet set { ps["name"].toString(), {} };
+                const auto cells = varToCells (ps["corners"]);
+                for (size_t c = 0; c < 4 && c < cells.size(); ++c) set.corners[c] = cells[c];
+                padSets.push_back (set);
+            }
     }
 
     juce::File dir;
     juce::Time lastStamp;
     std::vector<Bank> undoBanks;
     std::vector<Cell> undoKept;
+    std::vector<PadSet> undoPads;
 };
 } // namespace shoals

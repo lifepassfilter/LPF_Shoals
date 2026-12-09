@@ -104,6 +104,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
     add (new APF (pid ("density"), "Density (all)", NR (0.0f, 6.0f, 0.01f), 0.0f, numAttr (2)));
     add (new APF (pid ("grainHz"), "Grain Hz", skewed (0.0f, 2000.0f, 40.0f, 0.01f), 0.0f, hzAttr()));
     add (new APF (pid ("scan"), "Scan +/-", NR (-4.0f, 4.0f, 0.001f), 1.0f, xAttr()));
+    add (new APC (pid ("pitchMode"), "Pitch Mode", pitchModeNames(), PitchWarp));
+    add (new APB (pid ("tapeGrains"), "Tape Grains", false));
     add (new APF (pid ("shape"), "Shape (all)", NR (-1.0f, 1.0f, 0.001f), 0.0f, numAttr (2)));
 
     // Locations
@@ -155,6 +157,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
         add (new APB (pid (id + "on"), n + "On", false));
         add (new APC (pid (id + "shape"), n + "Shape", lfoShapeNames(), 0));
         add (new APF (pid (id + "rate"), n + "Rate", skewed (0.0f, 100.0f, 1.0f, 0.001f), 1.0f, hzAttr()));
+        add (new APF (pid (id + "phase"), n + "Phase", NR (0.0f, 100.0f, 0.1f), 0.0f, pctAttr()));
+        add (new APF (pid (id + "ratevar"), n + "Rate Var", NR (0.0f, 100.0f, 0.1f), 0.0f, pctAttr()));
+        add (new API (pid (id + "mask"), n + "Streams", 0, 511, 511));
         if (i == 1)
         {
             add (new APF (pid (id + "depth"), n + "Depth", NR (-48.0f, 48.0f, 0.01f), 0.0f, stAttr()));
@@ -201,6 +206,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
         add (new APF (pid (id + "el"), n + "Height", NR (-90.0f, 90.0f, 0.1f), 0.0f, degAttr()));
         add (new APB (pid (id + "mute"), n + "Mute", false));
         add (new APB (pid (id + "solo"), n + "Solo", false));
+        add (new APC (pid (id + "frz"), n + "Freeze", freezeNames(), FrzOff));
     }
 
     // Space: multichannel (kept with the session, never in sounds)
@@ -252,20 +258,14 @@ ShoalsProcessor::ShoalsProcessor()
     for (int b = 0; b < (int) factory.size(); ++b)
         for (int c = 0; c < (int) factory[(size_t) b].cells.size(); ++c) factoryFlat.push_back ({ b, c });
 
-    // default pad corners: A pulse, B choir, C turns, D the starting sound
-    auto findF = [this] (const juce::String& name)
-    {
-        for (int i = 0; i < numFactorySounds(); ++i) if (factoryCell (i).name == name) return i;
-        return 0;
-    };
-    const int defaults4[] = { findF ("Pulse Scan Push"), findF ("Choir One Spot"), findF ("Turns Four Voices"), findF ("Drift Slow Breath") };
-    for (int c = 0; c < 4; ++c) { corners[(size_t) c] = factoryCell (defaults4[c]).sound; cornerNames[(size_t) c] = factoryCell (defaults4[c]).name; }
+    // pad corners: nothing stored yet (the pad does nothing until a STORE)
+    for (int c = 0; c < 4; ++c) { cornerNames[(size_t) c] = {}; cornerStored[(size_t) c] = false; }
 
     // the starting sound
-    chooseFactory (defaults4[3]);
+    chooseFactory (findStart());
     previousSound.clear(); previousName.clear();
     lastPadX = getParam ("padX"); lastPadY = getParam ("padY");
-    lastBlend = blendCorners (lastPadX, lastPadY);
+    lastBlend.clear();
     padDirty = false;
 
     startTimerHz (30);
@@ -316,6 +316,7 @@ void ShoalsProcessor::readParams (Params& p) const
     {
         const juce::String id = "l" + juce::String (l + 1) + "_";
         g.lfoRate[l] = f (id + "rate"); g.lfoDepth[l] = f (id + "depth"); g.lfoCentre[l] = f (id + "centre");
+        p.lfoPhaseSpread[l] = f (id + "phase") * 0.01f; p.lfoRateVar[l] = f (id + "ratevar") * 0.01f; p.lfoMask[l] = i (id + "mask");
         p.lfoOn[l] = b (id + "on"); p.lfoShape[l] = i (id + "shape");
     }
     g.lfoPosDepth = f ("l2_posDepth"); g.lfoPosCentre = f ("l2_posCentre");
@@ -329,6 +330,7 @@ void ShoalsProcessor::readParams (Params& p) const
         s.width = v(); s.offset = v(); s.tone = v(); s.vol = v(); s.shape = v(); s.scan = v();
         p.levelDb[k] = v(); p.az[k] = v(); p.el[k] = v();
         p.mute[k] = v() > 0.5f; p.solo[k] = v() > 0.5f;
+        p.frz[k] = (int) std::lround (v());
     }
 
     p.drone = b ("drone"); p.freeze = b ("freeze"); p.freezeAll = b ("freezeAll");
@@ -336,6 +338,7 @@ void ShoalsProcessor::readParams (Params& p) const
     p.streams = i ("streams"); p.location = f ("location") * 0.01f;
     p.distribution = i ("distribution"); p.locSeed = i ("locSeed"); p.scanShape = i ("scanShape"); p.edges = i ("edges");
     p.mType = i ("mType"); p.coupleAs = i ("coupleAs"); p.mSize = i ("mSize");
+    p.pitchMode = i ("pitchMode"); p.tapeGrains = b ("tapeGrains");
     p.pitchCont = b ("pitchCont"); p.playheadMode = i ("phMode"); p.lfoSmooth = f ("lfoSmooth");
     p.output = i ("output"); p.placeBy = i ("placeBy"); p.height = i ("height");
     p.spWidth = f ("spWidth"); p.scatter = f ("scatter"); p.rotate = f ("rotate");
@@ -350,7 +353,7 @@ void ShoalsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (streamRaw[0] == nullptr)
     {
         static const char* fields[] = { "semi", "oct", "cents", "rate", "dens", "jit", "jump", "width", "offset",
-                                        "tone", "vol", "shape", "scan", "level", "az", "el", "mute", "solo" };
+                                        "tone", "vol", "shape", "scan", "level", "az", "el", "mute", "solo", "frz" };
         int idx = 0;
         for (int k = 1; k <= kStreams; ++k)
             for (auto fld : fields) streamRaw[(size_t) idx++] = apvts.getRawParameterValue ("s" + juce::String (k) + "_" + fld);
@@ -419,6 +422,7 @@ void ShoalsProcessor::applySound (const Sound& s, bool respectLocks, bool asPadB
 
 void ShoalsProcessor::chooseSound (const Sound& s, const juce::String& name, int factoryIndex)
 {
+    currentUserBank = currentUserCell = -1;
     previousSound = { captureSound() };
     previousName = { currentName };
     applySound (s);
@@ -479,7 +483,7 @@ ShoalsProcessor::Sound ShoalsProcessor::blendCorners (float x, float y) const
         };
         const bool discrete = dynamic_cast<juce::AudioParameterChoice*> (rp) != nullptr
                            || dynamic_cast<juce::AudioParameterBool*> (rp) != nullptr
-                           || id == "streams" || id == "locSeed";
+                           || (dynamic_cast<juce::AudioParameterInt*> (rp) != nullptr && ! isPitchParam (id));
         if (discrete) { out[id] = valueOf (strongest); continue; }
         // blend in the dial's own scale (so rates blend musically)
         float norm = 0.0f;
@@ -493,6 +497,7 @@ void ShoalsProcessor::applyPad (bool force)
 {
     const float x = getParam ("padX"), y = getParam ("padY");
     const bool moved = std::abs (x - lastPadX) > 1.0e-5f || std::abs (y - lastPadY) > 1.0e-5f;
+    if (! anyCornerStored()) { lastPadX = x; lastPadY = y; padMovingNow = false; offsetsExist = false; return; }
     if (moved || force)
     {
         lastPadX = x; lastPadY = y;
@@ -522,6 +527,7 @@ void ShoalsProcessor::applyPad (bool force)
 
 void ShoalsProcessor::padBack()
 {
+    if (! anyCornerStored()) return;
     lastBlend = blendCorners (getParam ("padX"), getParam ("padY"));
     applySound (lastBlend, true, true);
     offsetsExist = false;
@@ -532,21 +538,73 @@ void ShoalsProcessor::padBack()
 void ShoalsProcessor::setCorner (int corner, const Sound& s, const juce::String& name)
 {
     corner = juce::jlimit (0, 3, corner);
+    if (! anyCornerStored())
+        for (int c = 0; c < 4; ++c) corners[(size_t) c] = s;     // the first store fills every corner
     corners[(size_t) corner] = s;
     cornerNames[(size_t) corner] = name;
-    lastBlend = blendCorners (getParam ("padX"), getParam ("padY"));
+    cornerStored[(size_t) corner] = true;
+    lastPadX = getParam ("padX"); lastPadY = getParam ("padY");
+    lastBlend = blendCorners (lastPadX, lastPadY);
+    offsetsExist = false;
 }
 
-void ShoalsProcessor::resetCorner (int corner)
+void ShoalsProcessor::storeCorner (int corner)
 {
-    static const char* names[] = { "Pulse Scan Push", "Choir One Spot", "Turns Four Voices", "Drift Slow Breath" };
+    // named after the sound; the time is added when another corner already has that name
+    juce::String name = currentName.isNotEmpty() && currentName != "Pad blend" ? currentName : juce::String ("Stored");
+    for (int c = 0; c < 4; ++c)
+        if (c != corner && cornerStored[(size_t) c] && cornerNames[(size_t) c] == name)
+            name << " " << juce::Time::getCurrentTime().formatted ("%H:%M:%S");
+    setCorner (corner, captureSound(), name);
+}
+
+void ShoalsProcessor::renameCorner (int corner, const juce::String& name)
+{
     corner = juce::jlimit (0, 3, corner);
-    for (int i = 0; i < numFactorySounds(); ++i)
-        if (factoryCell (i).name == names[corner]) { setCorner (corner, factoryCell (i).sound, factoryCell (i).name); return; }
+    if (cornerStored[(size_t) corner] && name.trim().isNotEmpty()) cornerNames[(size_t) corner] = name.trim();
+}
+
+void ShoalsProcessor::clearCorners()
+{
+    for (int c = 0; c < 4; ++c) { corners[(size_t) c].clear(); cornerNames[(size_t) c] = {}; cornerStored[(size_t) c] = false; }
+    lastBlend.clear();
+    offsetsExist = false;
+}
+
+bool ShoalsProcessor::anyCornerStored() const
+{
+    for (auto b : cornerStored) if (b) return true;
+    return false;
+}
+
+juce::String ShoalsProcessor::cornerLabel (int c) const
+{
+    return cornerStored[(size_t) c] ? cornerNames[(size_t) c] : juce::String ("empty");
+}
+
+void ShoalsProcessor::savePadSet (const juce::String& name)
+{
+    PadSet ps;
+    ps.name = library.uniquePadSetName (name);
+    for (int c = 0; c < 4; ++c) ps.corners[(size_t) c] = { cornerStored[(size_t) c] ? cornerNames[(size_t) c] : juce::String(), cornerStored[(size_t) c] ? corners[(size_t) c] : Sound() };
+    library.remember ("Save pad set");
+    library.padSets.push_back (ps);
+    library.save();
+}
+
+void ShoalsProcessor::loadPadSet (int index)
+{
+    if (! juce::isPositiveAndBelow (index, (int) library.padSets.size())) return;
+    const auto ps = library.padSets[(size_t) index];
+    clearCorners();
+    for (int c = 0; c < 4; ++c)
+        if (! ps.corners[(size_t) c].sound.empty()) setCorner (c, ps.corners[(size_t) c].sound, ps.corners[(size_t) c].name);
+    padDirty = true;        // play the blend where the dot is
 }
 
 juce::String ShoalsProcessor::padReadout() const
 {
+    if (! anyCornerStored()) return "STORE a sound in A-D to morph";
     if (getParam ("lockLoc") > 0.5f && getParam ("lockPitch") > 0.5f && ! padMovingNow) return "locations and pitch held";
     if (padMovingNow) return "moving";
     if (offsetsExist) return "offsets: Back returns to the blend";
@@ -747,6 +805,7 @@ void ShoalsProcessor::getStateInformation (juce::MemoryBlock& dest)
     {
         auto* o = new juce::DynamicObject();
         o->setProperty ("name", cornerNames[(size_t) c]);
+        o->setProperty ("stored", cornerStored[(size_t) c]);
         o->setProperty ("sound", soundToVar (corners[(size_t) c]));
         cs.add (juce::var (o));
     }
@@ -791,6 +850,7 @@ void ShoalsProcessor::setStateInformation (const void* data, int size)
         {
             corners[(size_t) c] = varToSound ((*arr)[c]["sound"]);
             cornerNames[(size_t) c] = (*arr)[c]["name"].toString();
+            cornerStored[(size_t) c] = (bool) (*arr)[c].getProperty ("stored", true) && ! corners[(size_t) c].empty();
         }
     currentName = state.getProperty ("soundName", currentName).toString();
     currentFactory = (int) state.getProperty ("soundIndex", currentFactory);
@@ -798,7 +858,7 @@ void ShoalsProcessor::setStateInformation (const void* data, int size)
     apvts.replaceState (state);
     // the session keeps the sound that plays: the pad does not overwrite it on load
     lastPadX = getParam ("padX"); lastPadY = getParam ("padY");
-    lastBlend = blendCorners (lastPadX, lastPadY);
+    if (anyCornerStored()) lastBlend = blendCorners (lastPadX, lastPadY); else lastBlend.clear();
     padDirty = false;
 
     const juce::File f (state.getProperty ("samplePath").toString());

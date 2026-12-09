@@ -517,6 +517,7 @@ static juce::Rectangle<float> dotArea (juce::Rectangle<float> a) { return a.redu
 
 juce::String XYPad::valueText() const
 {
+    if (! proc.anyCornerStored()) return proc.padReadout();
     return "X " + juce::String (px.convertFrom0to1 (px.getValue()), 2) + ", Y " + juce::String (py.convertFrom0to1 (py.getValue()), 2)
          + ". " + proc.padReadout();
 }
@@ -548,9 +549,49 @@ void XYPad::set (const juce::MouseEvent& e)
     py.setValueNotifyingHost (y);
 }
 
-void XYPad::mouseDown (const juce::MouseEvent& e) { px.beginChangeGesture(); py.beginChangeGesture(); set (e); }
-void XYPad::mouseDrag (const juce::MouseEvent& e) { set (e); }
-void XYPad::mouseUp (const juce::MouseEvent&)    { px.endChangeGesture(); py.endChangeGesture(); }
+juce::Rectangle<float> XYPad::cornerBox (int c) const
+{
+    const auto a = padArea();
+    const bool right = c % 2 == 1, top = c >= 2;
+    return juce::Rectangle<float> (a.getWidth() * 0.5f - 6.0f, 30.0f)
+               .withPosition (right ? a.getCentreX() + 2.0f : a.getX() + 4.0f, top ? a.getY() + 3.0f : a.getBottom() - 33.0f);
+}
+
+int XYPad::cornerAt (juce::Point<float> pt) const
+{
+    for (int c = 0; c < 4; ++c)
+    {
+        auto b = cornerBox (c);
+        b = b.withWidth (40.0f).withX (c % 2 ? b.getRight() - 40.0f : b.getX());   // the letter and a little around it
+        if (b.contains (pt)) return c;
+    }
+    return -1;
+}
+
+void XYPad::goToCorner (int c)
+{
+    nudge ((c % 2 ? 1.0f : 0.0f) - px.getValue(), (c >= 2 ? 1.0f : 0.0f) - py.getValue());
+    if (auto* ct = findParentComponentOfClass<Content>())
+        ct->announce ("Corner " + juce::String::charToString ((juce::juce_wchar) ('A' + c)) + ": " + proc.cornerLabel (c));
+}
+
+void XYPad::mouseDown (const juce::MouseEvent& e)
+{
+    // a click on a corner letter goes to that corner
+    if (const int c = cornerAt (e.position); c >= 0 && proc.anyCornerStored()) { goToCorner (c); return; }
+    px.beginChangeGesture(); py.beginChangeGesture(); gesture = true; set (e);
+}
+
+void XYPad::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int c = cornerAt (e.position);
+    if (c < 0 || ! proc.cornerStored[(size_t) c]) return;
+    if (auto* ct = findParentComponentOfClass<Content>())
+        ct->askText ("Name corner " + juce::String::charToString ((juce::juce_wchar) ('A' + c)), "A name for this corner:",
+                     proc.cornerNames[(size_t) c], [this, c] (const juce::String& n) { proc.renameCorner (c, n); repaint(); });
+}
+void XYPad::mouseDrag (const juce::MouseEvent& e) { if (gesture) set (e); }
+void XYPad::mouseUp (const juce::MouseEvent&)    { if (gesture) { px.endChangeGesture(); py.endChangeGesture(); gesture = false; } }
 void XYPad::mouseEnter (const juce::MouseEvent&)
 {
     if (auto* c = findParentComponentOfClass<Content>()) c->showHint ("XY pad", describe ("pad"));
@@ -578,13 +619,7 @@ bool XYPad::keyPressed (const juce::KeyPress& k)
     if (k.isKeyCode (juce::KeyPress::upKey))    { nudge (0, s);  return true; }
     if (k.isKeyCode (juce::KeyPress::downKey))  { nudge (0, -s); return true; }
     const auto ch = k.getTextCharacter();
-    if (ch >= '1' && ch <= '4')
-    {
-        const int c = ch - '1';
-        nudge ((c % 2 ? 1.0f : 0.0f) - px.getValue(), (c >= 2 ? 1.0f : 0.0f) - py.getValue());
-        if (auto* ct = findParentComponentOfClass<Content>()) ct->announce ("Corner " + juce::String::charToString ((juce::juce_wchar) ('A' + c)) + ": " + proc.cornerNames[(size_t) c]);
-        return true;
-    }
+    if (ch >= '1' && ch <= '4') { goToCorner (ch - '1'); return true; }
     return false;
 }
 
@@ -607,16 +642,16 @@ void XYPad::paint (juce::Graphics& g)
     g.setFont (bodyFont (*this, 11.5f));
     for (int c = 0; c < 4; ++c)
     {
-        const bool right = c % 2 == 1, top = c >= 2;
-        auto box = juce::Rectangle<float> (a.getWidth() * 0.5f - 6.0f, 30.0f)
-                       .withPosition (right ? a.getCentreX() + 2.0f : a.getX() + 4.0f, top ? a.getY() + 3.0f : a.getBottom() - 33.0f);
-        g.setColour (t.value.withAlpha (0.25f + 0.75f * w[(size_t) c]));
+        const bool right = c % 2 == 1;
+        auto box = cornerBox (c);
+        const bool stored = proc.cornerStored[(size_t) c];
+        g.setColour (stored ? t.value.withAlpha (0.25f + 0.75f * w[(size_t) c]) : t.dim.withAlpha (0.5f));
         g.setFont (displayFont (*this, 15.0f));
         const auto letter = juce::String::charToString ((juce::juce_wchar) ('A' + c));
         g.drawText (letter, box.removeFromTop (15.0f), right ? juce::Justification::topRight : juce::Justification::topLeft);
         g.setColour (t.dim);
         g.setFont (bodyFont (*this, 10.5f));
-        g.drawFittedText (proc.cornerNames[(size_t) c], box.toNearestInt(), right ? juce::Justification::topRight : juce::Justification::topLeft, 1, 0.7f);
+        g.drawFittedText (proc.cornerLabel (c), box.toNearestInt(), right ? juce::Justification::topRight : juce::Justification::topLeft, 1, 0.7f);
     }
 
     // the dot (eased toward the value), halo while moving, ring when offsets exist
@@ -680,10 +715,63 @@ void MapView::timerCallback()
 juce::Rectangle<float> MapView::laneArea (int k) const
 {
     const float h = lanes.getHeight() / (float) shoals::kStreams;
-    return { lanes.getX() + 20.0f, lanes.getY() + h * (float) k, lanes.getWidth() - 20.0f - 78.0f, h - 2.0f };
+    return { lanes.getX() + 84.0f, lanes.getY() + h * (float) k, lanes.getWidth() - 84.0f - 78.0f, h - 2.0f };
 }
 float  MapView::xFor (double frac) const { const auto a = laneArea (0); return a.getX() + (float) ((frac - viewStart) / viewLen) * a.getWidth(); }
 double MapView::fracFor (float x) const  { const auto a = laneArea (0); return viewStart + (double) ((x - a.getX()) / a.getWidth()) * viewLen; }
+
+juce::Rectangle<float> MapView::msfBox (int k, int which) const
+{
+    const auto lane = laneArea (k);
+    const float s = juce::jmin (20.0f, lane.getHeight() - 2.0f);
+    return { lanes.getX() + 18.0f + (float) which * 22.0f, lane.getCentreY() - s * 0.5f, 20.0f, s };
+}
+
+bool MapView::msfClick (const juce::MouseEvent& e)
+{
+    // right-click in the column: clear everything
+    if (e.position.x < laneArea (0).getX() && e.mods.isPopupMenu())
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "Clear every mute");
+        m.addItem (2, "Clear every solo");
+        m.addItem (3, "Unfreeze every stream");
+        juce::Component::SafePointer<MapView> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition(), [safe] (int r)
+        {
+            if (safe == nullptr || r == 0) return;
+            for (int k = 0; k < shoals::kStreams; ++k)
+                safe->proc.setParam (sId (k, r == 1 ? "mute" : r == 2 ? "solo" : "frz"), 0.0f);
+        });
+        return true;
+    }
+    for (int k = 0; k < shoals::kStreams; ++k)
+        for (int w = 0; w < 3; ++w)
+            if (msfBox (k, w).contains (e.position))
+            {
+                const char* field = w == 0 ? "mute" : w == 1 ? "solo" : "frz";
+                const auto id = sId (k, field);
+                juce::String said;
+                if (w == 2)
+                {
+                    const int next = ((int) std::lround (paramVal (proc, id)) + 1) % 3;      // off -> freeze -> hold
+                    proc.setParam (id, (float) next);
+                    said = juce::String ("Stream ") + juce::String (k + 1) + " " + shoals::freezeNames()[next];
+                }
+                else
+                {
+                    const bool on = paramVal (proc, id) < 0.5f;
+                    proc.setParam (id, on ? 1.0f : 0.0f);
+                    if (w == 1 && on && e.mods.isAltDown())     // Alt-click a solo: this stream alone
+                        for (int i = 0; i < shoals::kStreams; ++i) if (i != k) proc.setParam (sId (i, "solo"), 0.0f);
+                    said = "Stream " + juce::String (k + 1) + (w == 0 ? " mute " : " solo ") + (on ? "on" : "off");
+                }
+                if (auto* c = findParentComponentOfClass<Content>()) c->announce (said);
+                repaint();
+                return true;
+            }
+    return false;
+}
 
 int MapView::hit (juce::Point<float> pt, int& part) const
 {
@@ -703,7 +791,8 @@ int MapView::hit (juce::Point<float> pt, int& part) const
 
 void MapView::mouseEnter (const juce::MouseEvent&)
 {
-    if (auto* c = findParentComponentOfClass<Content>()) c->showHint ("Map", describe ("map"));
+    if (auto* c = findParentComponentOfClass<Content>())
+        c->showHint ("Map", describe ("map") + "  M mute, S solo (Alt: alone), F freeze / H hold; right-click there to clear.");
 }
 
 void MapView::mouseMove (const juce::MouseEvent& e)
@@ -725,6 +814,7 @@ void MapView::mouseDown (const juce::MouseEvent& e)
         repaint();
         return;
     }
+    if (msfClick (e)) { dragStream = -1; return; }
     dragStream = hit (e.position, dragPart);
     if (dragStream < 0) return;
     proc.pushLoopUndo();
@@ -854,12 +944,26 @@ void MapView::paint (juce::Graphics& g)
     {
         const auto lane = laneArea (k);
         const bool on = k < n;
-        const auto col = streamColour (t, k);
         const bool heard = proc.streamAudible (k);
+        const auto col = heard ? streamColour (t, k) : t.dim;
         g.setColour (! on ? t.dim.withAlpha (0.5f) : heard ? t.text : t.warn);
         g.setFont (displayFont (*this, 14.0f));
-        g.drawText (on && ! heard ? juce::String ("M") : juce::String (k + 1),
-                    juce::Rectangle<float> (lanes.getX(), lane.getY(), 18.0f, lane.getHeight()), juce::Justification::centred);
+        g.drawText (juce::String (k + 1), juce::Rectangle<float> (lanes.getX(), lane.getY(), 16.0f, lane.getHeight()), juce::Justification::centred);
+        // M S F: mute, solo, freeze (F = freeze, H = hold)
+        const int frz = (int) std::lround (paramVal (proc, sId (k, "frz")));
+        const bool states[3] = { paramVal (proc, sId (k, "mute")) > 0.5f, paramVal (proc, sId (k, "solo")) > 0.5f, frz != 0 };
+        const char* letters[3] = { "M", "S", frz == 2 ? "H" : "F" };
+        const juce::Colour onCols[3] = { t.warn, t.value, t.mod };
+        g.setFont (bodyFont (*this, 11.0f, true));
+        for (int wi = 0; wi < 3; ++wi)
+        {
+            const auto b = msfBox (k, wi);
+            g.setColour (states[wi] ? onCols[wi] : t.panel2);
+            g.fillRect (b);
+            g.setColour (states[wi] ? t.bg : (on ? t.dim : t.dim.withAlpha (0.4f)));
+            g.drawRect (b, 1.0f);
+            g.drawText (letters[wi], b, juce::Justification::centred);
+        }
         g.setColour (t.panel2);
         g.fillRect (lane);
         if (! on) continue;
@@ -885,6 +989,13 @@ void MapView::paint (juce::Graphics& g)
         g.fillRect (box);
         g.setColour (col);
         g.drawRect (box, dragStream == k ? 2.0f : 1.0f);
+        if (v.frz.load() != 0)
+        {
+            // a small padlock: the loop stays where it is
+            auto lock = juce::Rectangle<float> (9.0f, 7.0f).withPosition (box.getX() + 3.0f, box.getY() + 6.0f);
+            g.fillRect (lock);
+            g.drawRoundedRectangle (lock.getX() + 1.5f, lock.getY() - 4.5f, 6.0f, 6.0f, 3.0f, 1.2f);
+        }
 
         // grains as they start (small ticks), the reading point (dot)
         g.setColour (col.withAlpha (0.8f));
@@ -1045,7 +1156,7 @@ void SpaceView::paintLanes (juce::Graphics& g, juce::Rectangle<float> r)
         g.drawVerticalLine ((int) lane.getCentreX(), lane.getY(), lane.getBottom());
         if (! on) continue;
         const auto& v = proc.engine.viewStreams[(size_t) k];
-        const auto col = heard ? streamColour (t, k) : t.dim;
+        const auto col = streamColour (t, k);
         juce::Graphics::ScopedSaveState clip (g);
         g.reduceClipRegion (lane.toNearestInt());
         const float pan = std::sin (juce::degreesToRadians (v.az.load()));
@@ -1166,152 +1277,98 @@ void ShapeView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-// Per stream bars
+// Stream mask
 //==============================================================================
-namespace { const char* rowFields[] = { "tone", "vol", "dens", "scan" }; const char* rowNames[] = { "Tone", "Volume", "Density", "Speed" }; }
-
-BarEditor::BarEditor (ShoalsProcessor& p) : proc (p)
+StreamMask::StreamMask (ShoalsProcessor& p, const juce::String& paramID, const juce::String& title) : proc (p), id (paramID)
 {
-    setTitle ("Per stream bars");
-    setDescription (describe ("bars"));
+    setTitle (title);
+    setDescription ("Which streams this LFO moves. Click a number, or Left / Right then Space.");
     setWantsKeyboardFocus (true);
-    startTimerHz (15);
+    startTimerHz (8);
 }
 
-juce::String BarEditor::paramFor (int k) const { return sId (k, rowFields[row]); }
+int StreamMask::maskNow() const { return (int) std::lround (proc.getParam (id)); }
 
-juce::String BarEditor::readout() const
+juce::Rectangle<float> StreamMask::box (int k) const
 {
-    const int k = hover >= 0 ? hover : selected;
-    if (auto* prm = proc.apvts.getParameter (paramFor (k)))
-        return "Stream " + juce::String (k + 1) + juce::String::fromUTF8 ("  \xc2\xb7  ") + rowNames[row] + " " + prm->getCurrentValueAsText();
-    return {};
+    const float w = (float) getWidth() / (float) shoals::kStreams;
+    return juce::Rectangle<float> (w * (float) k + 1.0f, (float) getHeight() * 0.5f - 10.0f, w - 2.0f, 20.0f);
+}
+
+juce::String StreamMask::valueText() const
+{
+    juce::StringArray on;
+    for (int k = 0; k < shoals::kStreams; ++k) if ((maskNow() >> k) & 1) on.add (juce::String (k + 1));
+    return on.isEmpty() ? juce::String ("no stream") : (on.size() == shoals::kStreams ? juce::String ("every stream") : "streams " + on.joinIntoString (", "));
 }
 
 namespace
 {
-    struct BarsValue : public juce::AccessibilityTextValueInterface
+    struct MaskValue : public juce::AccessibilityTextValueInterface
     {
-        explicit BarsValue (BarEditor& b) : bars (b) {}
+        explicit MaskValue (StreamMask& m) : mask (m) {}
         bool isReadOnly() const override { return true; }
-        juce::String getCurrentValueAsString() const override { return bars.readout(); }
+        juce::String getCurrentValueAsString() const override { return mask.valueText(); }
         void setValueAsString (const juce::String&) override {}
-        BarEditor& bars;
+        StreamMask& mask;
     };
 }
 
-std::unique_ptr<juce::AccessibilityHandler> BarEditor::createAccessibilityHandler()
+std::unique_ptr<juce::AccessibilityHandler> StreamMask::createAccessibilityHandler()
 {
-    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::slider,
-        juce::AccessibilityActions(), juce::AccessibilityHandler::Interfaces { std::make_unique<BarsValue> (*this) });
+    return std::make_unique<juce::AccessibilityHandler> (*this, juce::AccessibilityRole::group,
+        juce::AccessibilityActions(), juce::AccessibilityHandler::Interfaces { std::make_unique<MaskValue> (*this) });
 }
 
-void BarEditor::mouseEnter (const juce::MouseEvent&)
+void StreamMask::toggle (int k)
 {
-    if (auto* c = findParentComponentOfClass<Content>()) c->showHint ("Per stream", describe ("bars"));
-}
-void BarEditor::focusGained (FocusChangeType)
-{
+    proc.setParam (id, (float) (maskNow() ^ (1 << k)));
+    if (auto* c = findParentComponentOfClass<Content>()) c->announce (getTitle() + ": " + valueText());
     repaint();
-    if (auto* c = findParentComponentOfClass<Content>()) c->showHint ("Per stream", describe ("bars"));
 }
 
-void BarEditor::mouseMove (const juce::MouseEvent& e)
+void StreamMask::mouseDown (const juce::MouseEvent& e)
 {
-    const auto a = barsArea();
-    hover = juce::jlimit (0, shoals::kStreams - 1, (int) ((e.position.x - a.getX()) / a.getWidth() * shoals::kStreams));
-}
-
-void BarEditor::drawAt (juce::Point<float> pt)
-{
-    const auto a = barsArea();
-    const int k = juce::jlimit (0, shoals::kStreams - 1, (int) ((pt.x - a.getX()) / a.getWidth() * shoals::kStreams));
-    const float v = juce::jlimit (0.0f, 1.0f, 1.0f - (pt.y - a.getY()) / a.getHeight());
-    if (auto* prm = proc.apvts.getParameter (paramFor (k)))
-    {
-        if (touched.insert (k).second) prm->beginChangeGesture();
-        prm->setValueNotifyingHost (v);
-    }
-    selected = hover = k;
-}
-
-void BarEditor::mouseDown (const juce::MouseEvent& e) { touched.clear(); drawAt (e.position); }
-void BarEditor::mouseDrag (const juce::MouseEvent& e) { drawAt (e.position); }
-void BarEditor::mouseUp (const juce::MouseEvent&)
-{
-    for (int k : touched) if (auto* prm = proc.apvts.getParameter (paramFor (k))) prm->endChangeGesture();
-    touched.clear();
-}
-
-bool BarEditor::keyPressed (const juce::KeyPress& key)
-{
-    const float step = key.getModifiers().isShiftDown() ? 0.005f : 0.025f;
-    auto nudge = [this] (float d, bool absolute)
-    {
-        if (auto* prm = proc.apvts.getParameter (paramFor (selected)))
+    for (int k = 0; k < shoals::kStreams; ++k)
+        if (box (k).expanded (1.0f, 6.0f).contains (e.position))
         {
-            prm->beginChangeGesture();
-            prm->setValueNotifyingHost (absolute ? d : juce::jlimit (0.0f, 1.0f, prm->getValue() + d));
-            prm->endChangeGesture();
+            sel = k;
+            if (e.mods.isAltDown()) proc.setParam (id, (float) (1 << k));      // Alt: this stream only
+            else if (e.mods.isShiftDown()) proc.setParam (id, 511.0f);       // Shift: every stream
+            else toggle (k);
+            repaint();
+            return;
         }
-        if (auto* h = getAccessibilityHandler()) h->notifyAccessibilityEvent (juce::AccessibilityEvent::valueChanged);
-    };
-    if (key.isKeyCode (juce::KeyPress::leftKey))  { selected = juce::jmax (0, selected - 1); hover = -1; if (auto* c = findParentComponentOfClass<Content>()) c->announce (readout()); return true; }
-    if (key.isKeyCode (juce::KeyPress::rightKey)) { selected = juce::jmin (shoals::kStreams - 1, selected + 1); hover = -1; if (auto* c = findParentComponentOfClass<Content>()) c->announce (readout()); return true; }
-    if (key.isKeyCode (juce::KeyPress::upKey))    { nudge (step, false); return true; }
-    if (key.isKeyCode (juce::KeyPress::downKey))  { nudge (-step, false); return true; }
-    if (key.isKeyCode (juce::KeyPress::deleteKey) || key.isKeyCode (juce::KeyPress::backspaceKey))
-    {
-        if (auto* prm = proc.apvts.getParameter (paramFor (selected))) nudge (prm->getDefaultValue(), true);
-        return true;
-    }
-    const auto ch = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
-    if (ch == 'm' || ch == 's')
-    {
-        const auto id = sId (selected, ch == 'm' ? "mute" : "solo");
-        const bool on = proc.getParam (id) < 0.5f;
-        proc.setParam (id, on ? 1.0f : 0.0f);
-        if (auto* c = findParentComponentOfClass<Content>())
-            c->announce ("Stream " + juce::String (selected + 1) + (ch == 'm' ? " mute " : " solo ") + (on ? "on" : "off"));
-        return true;
-    }
+}
+
+void StreamMask::mouseEnter (const juce::MouseEvent&)
+{
+    if (auto* c = findParentComponentOfClass<Content>())
+        c->showHint (getTitle(), getDescription() + " Alt-click: this stream only. Shift-click: every stream.");
+}
+
+bool StreamMask::keyPressed (const juce::KeyPress& k)
+{
+    if (k.isKeyCode (juce::KeyPress::leftKey))  { sel = juce::jmax (0, sel - 1); repaint(); return true; }
+    if (k.isKeyCode (juce::KeyPress::rightKey)) { sel = juce::jmin (shoals::kStreams - 1, sel + 1); repaint(); return true; }
+    if (k.isKeyCode (juce::KeyPress::spaceKey) || k.isKeyCode (juce::KeyPress::returnKey)) { toggle (sel); return true; }
     return false;
 }
 
-void BarEditor::paint (juce::Graphics& g)
+void StreamMask::paint (juce::Graphics& g)
 {
     const auto& t = themeOf (*this);
-    g.setColour (t.panel2);
-    g.fillRect (getLocalBounds());
-    const auto a = barsArea();
-    const int n = (int) proc.getParam ("streams");
-    const float bw = a.getWidth() / (float) shoals::kStreams;
-    auto* prm0 = proc.apvts.getParameter (paramFor (0));
-    const bool bipolar = prm0 != nullptr && prm0->getNormalisableRange().start < 0.0f;
-    const float zero = bipolar && prm0 ? prm0->convertTo0to1 (0.0f) : 0.0f;
-    const float zy = a.getBottom() - zero * a.getHeight();
-    g.setColour (t.line);
-    g.drawHorizontalLine ((int) zy, a.getX(), a.getRight());
+    const int m = maskNow();
+    g.setFont (bodyFont (*this, 11.0f, true));
     for (int k = 0; k < shoals::kStreams; ++k)
     {
-        auto* prm = proc.apvts.getParameter (paramFor (k));
-        if (prm == nullptr) continue;
-        const float v = prm->getValue();
-        const float y = a.getBottom() - v * a.getHeight();
-        auto bar = juce::Rectangle<float> (a.getX() + bw * (float) k + 4.0f, juce::jmin (y, zy), bw - 8.0f, std::abs (zy - y) + 1.0f);
-        const auto col = streamColour (t, k);
-        const bool heard = proc.streamAudible (k);
-        g.setColour (k < n ? (heard ? col.withAlpha (k == selected || k == hover ? 0.95f : 0.65f) : t.dim.withAlpha (0.45f))
-                           : t.dim.withAlpha (0.3f));
-        g.fillRect (bar);
-        g.setColour (t.dim);
-        g.setFont (displayFont (*this, 13.0f));
-        g.drawText (juce::String (k + 1), juce::Rectangle<float> (a.getX() + bw * (float) k, a.getBottom() - 16.0f, bw, 16.0f), juce::Justification::centred);
-        if (k == selected && hasKeyboardFocus (false))
-        {
-            g.setColour (t.focus);
-            g.drawRect (juce::Rectangle<float> (a.getX() + bw * (float) k + 1.0f, a.getY(), bw - 2.0f, a.getHeight()), 2.0f);
-        }
+        const auto b = box (k);
+        const bool on = (m >> k) & 1;
+        g.setColour (on ? streamColour (t, k) : t.panel2);
+        g.fillRect (b);
+        g.setColour (on ? t.bg : t.dim);
+        g.drawText (juce::String (k + 1), b, juce::Justification::centred);
+        if (hasKeyboardFocus (false) && k == sel) { g.setColour (t.focus); g.drawRect (b.expanded (1.0f), 2.0f); }
     }
 }
 
@@ -1352,371 +1409,6 @@ void LfoTrace::paint (juce::Graphics& g)
     }
     g.setColour (t.mod);
     g.strokePath (p, juce::PathStrokeType (1.5f));
-}
-
-//==============================================================================
-// Banks
-//==============================================================================
-BanksPage::BanksPage (ShoalsProcessor& p) : proc (p)
-{
-    setTitle ("Banks");
-    setFocusContainerType (FocusContainerType::focusContainer);
-    for (auto* l : { &bankList, &cellList })
-    {
-        l->setRowHeight (24);
-        l->setWantsKeyboardFocus (true);
-        l->setColour (juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
-        l->setColour (juce::ListBox::outlineColourId, juce::Colours::transparentBlack);
-        addAndMakeVisible (*l);
-    }
-    bankList.setTitle ("Banks");
-    cellList.setTitle ("Sounds in this bank");
-
-    auto setup = [this] (juce::TextButton& b, const juce::String& desc, std::function<void()> fn)
-    {
-        b.setTitle (b.getButtonText());
-        b.setDescription (desc);
-        b.setWantsKeyboardFocus (true);
-        b.onClick = fn;
-        addAndMakeVisible (b);
-    };
-    setup (userBtn, "Show your own sounds (User banks and Kept).", [this] { showingUser = true; bank = juce::jlimit (0, juce::jmax (0, bankCount() - 1), lastUserBank); refresh(); });
-    setup (factoryBtn, "Show the factory sounds (read-only).", [this] { showingUser = false; bank = 0; refresh(); });
-    setup (applyBtn, "Play the chosen sound. Double-click or Enter on a sound does the same.", [this] { apply(); });
-    setup (saveBtn, "Put the sound you hear into the chosen User cell (asks before replacing). With no cell chosen, makes a new one.", [this]
-    {
-        auto& lib = proc.library;
-        if (! showingUser || bank >= (int) lib.banks.size()) { say ("Choose a User bank first."); return; }
-        const int row = cellList.getSelectedRow();
-        auto& cells = lib.banks[(size_t) bank].cells;
-        if (row < 0 || row >= (int) cells.size())
-        {
-            lib.saveNew (bank, proc.captureSound(), proc.currentName);
-            say ("Saved as a new cell."); refresh(); return;
-        }
-        if (! confirm (saveBtn, "replace " + cells[(size_t) row].name)) return;
-        lib.remember ("Save");
-        cells[(size_t) row].sound = proc.captureSound();
-        lib.save();
-        say ("Saved into " + cells[(size_t) row].name + ".");
-        refresh();
-    });
-    setup (saveNewBtn, "Always makes a new cell with the sound you hear, named after the sound it came from.", [this]
-    {
-        const int target = showingUser && bank < (int) proc.library.banks.size() ? bank : lastUserBank;
-        const auto [b, c] = proc.library.saveNew (target, proc.captureSound(), proc.currentName);
-        if (b >= 0)
-        {
-            proc.currentName = proc.library.banks[(size_t) b].cells[(size_t) c].name;
-            say ("Saved " + proc.currentName + " in " + proc.library.banks[(size_t) b].name + ".");
-            showingUser = true; bank = b; lastUserBank = b;
-            refresh();
-            cellList.selectRow (c);
-        }
-        else say (proc.library.message);
-    });
-    setup (nameBtn, "Rename the chosen User cell.", [this]
-    {
-        auto& lib = proc.library;
-        const int row = cellList.getSelectedRow();
-        if (! showingUser || bank >= (int) lib.banks.size() || row < 0 || row >= (int) lib.banks[(size_t) bank].cells.size()) { say ("Choose a User cell first."); return; }
-        auto* w = new juce::AlertWindow ("Name", "New name for this sound:", juce::MessageBoxIconType::NoIcon, this);
-        w->addTextEditor ("name", lib.banks[(size_t) bank].cells[(size_t) row].name);
-        w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
-        w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
-        juce::Component::SafePointer<BanksPage> safe (this);
-        const int b = bank;
-        w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, b, row] (int r)
-        {
-            if (safe == nullptr || r != 1) return;
-            auto& l = safe->proc.library;
-            const auto name = w->getTextEditorContents ("name").trim();
-            if (name.isEmpty() || b >= (int) l.banks.size() || row >= (int) l.banks[(size_t) b].cells.size()) return;
-            l.remember ("Name");
-            l.banks[(size_t) b].cells[(size_t) row].name = name;
-            l.save();
-            safe->refresh();
-        }), true);
-    });
-    setup (resetBtn, "Empties the User bank you see (asks first).", [this]
-    {
-        auto& lib = proc.library;
-        if (! showingUser || bank >= (int) lib.banks.size()) { say ("Choose a User bank first."); return; }
-        if (! confirm (resetBtn, "empty " + lib.banks[(size_t) bank].name)) return;
-        lib.remember ("Reset");
-        lib.banks[(size_t) bank].cells.clear();
-        lib.save(); say ("Bank emptied."); refresh();
-    });
-    setup (copyBtn, "Copies the chosen cell, factory cells too.", [this]
-    {
-        if (auto* c = chosenCell()) { clipboard = *c; say ("Copied " + c->name + "."); refresh(); }
-    });
-    setup (pasteBtn, "Puts the copy into the chosen cell of the User bank you see (asks before replacing), or into a new cell.", [this]
-    {
-        auto& lib = proc.library;
-        if (! clipboard || ! showingUser || bank >= (int) lib.banks.size()) { say ("Copy a cell, then show a User bank."); return; }
-        auto& cells = lib.banks[(size_t) bank].cells;
-        const int row = cellList.getSelectedRow();
-        if (row >= 0 && row < (int) cells.size())
-        {
-            if (! confirm (pasteBtn, "replace " + cells[(size_t) row].name)) return;
-            lib.remember ("Paste");
-            cells[(size_t) row] = *clipboard;
-        }
-        else
-        {
-            if ((int) cells.size() >= shoals::kCellsPerBank) { say ("This bank is full."); return; }
-            lib.remember ("Paste");
-            cells.push_back (*clipboard);
-        }
-        lib.save(); say ("Pasted."); refresh();
-    });
-    setup (deleteBtn, "Removes the chosen User cell (asks first).", [this]
-    {
-        auto& lib = proc.library;
-        const int row = cellList.getSelectedRow();
-        std::vector<shoals::Cell>* cells = nullptr;
-        if (showingUser && bank < (int) lib.banks.size()) cells = &lib.banks[(size_t) bank].cells;
-        else if (showingUser) cells = &lib.kept;
-        if (cells == nullptr || row < 0 || row >= (int) cells->size()) { say ("Choose a User cell first."); return; }
-        if (! confirm (deleteBtn, "delete " + (*cells)[(size_t) row].name)) return;
-        lib.remember ("Delete");
-        cells->erase (cells->begin() + row);
-        lib.save(); say ("Deleted."); refresh();
-    });
-    setup (undoBtn, "Takes back the last Banks edit.", [this]
-    {
-        if (proc.library.undo()) { say ("Undone: " + proc.library.undoWhat + "."); refresh(); }
-    });
-    setup (cellNowBtn, "What A, B, C and D take: the chosen cell, or the sound playing now.", [this]
-    {
-        takeNow = ! takeNow;
-        cellNowBtn.setButtonText (takeNow ? "TAKE: NOW" : "TAKE: CELL");
-    });
-    for (int c = 0; c < 4; ++c)
-    {
-        auto& b = cornerBtns[(size_t) c];
-        b.setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + c)));
-        setup (b, "Put a sound on pad corner " + b.getButtonText() + ". Shift-click: back to its default sound.", [this, c]
-        {
-            if (juce::ModifierKeys::currentModifiers.isShiftDown()) { proc.resetCorner (c); say ("Corner reset."); refresh(); return; }
-            if (takeNow) proc.setCorner (c, proc.captureSound(), proc.currentName);
-            else if (auto* cell = chosenCell()) proc.setCorner (c, cell->sound, cell->name);
-            else { say ("Choose a cell first."); return; }
-            say (juce::String ("Corner ") + (char) ('A' + c) + ": " + proc.cornerNames[(size_t) c] + ".");
-            refresh();
-        });
-    }
-    setup (exportBtn, "Writes all your User banks to one file you choose, to back up or share.", [this]
-    {
-        chooser = std::make_unique<juce::FileChooser> ("Export User banks", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
-                                                                                .getChildFile ("Shoals banks.json"), "*.json");
-        juce::Component::SafePointer<BanksPage> safe (this);
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
-                                | juce::FileBrowserComponent::warnAboutOverwriting, [safe] (const juce::FileChooser& fc)
-        {
-            if (safe == nullptr || fc.getResult() == juce::File()) return;
-            safe->say (safe->proc.library.exportTo (fc.getResult()));
-        });
-    });
-    setup (importBtn, "Adds the banks of an export file to yours: into empty banks first, never over a filled bank.", [this]
-    {
-        chooser = std::make_unique<juce::FileChooser> ("Import banks", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.json");
-        juce::Component::SafePointer<BanksPage> safe (this);
-        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
-        {
-            if (safe == nullptr || fc.getResult() == juce::File()) return;
-            safe->say (safe->proc.library.importFrom (fc.getResult()));
-            safe->refresh();
-        });
-    });
-    refresh();
-    startTimerHz (4);
-}
-
-BanksPage::~BanksPage() = default;
-
-int BanksPage::bankCount() const
-{
-    if (! showingUser) return (int) proc.factory.size();
-    return (int) proc.library.banks.size() + 1;   // + Kept
-}
-
-const std::vector<shoals::Cell>* BanksPage::cellsOf (int b) const
-{
-    if (! showingUser) return juce::isPositiveAndBelow (b, (int) proc.factory.size()) ? &proc.factory[(size_t) b].cells : nullptr;
-    if (juce::isPositiveAndBelow (b, (int) proc.library.banks.size())) return &proc.library.banks[(size_t) b].cells;
-    return &proc.library.kept;
-}
-
-const shoals::Cell* BanksPage::chosenCell() const
-{
-    const auto* cells = cellsOf (bank);
-    const int row = cellList.getSelectedRow();
-    return cells != nullptr && juce::isPositiveAndBelow (row, (int) cells->size()) ? &(*cells)[(size_t) row] : nullptr;
-}
-
-juce::String BanksPage::cornerLetterFor (const shoals::Cell& c) const
-{
-    juce::String s;
-    for (int k = 0; k < 4; ++k) if (proc.cornerNames[(size_t) k] == c.name) s << (char) ('A' + k);
-    return s;
-}
-
-void BanksPage::apply()
-{
-    if (auto* c = chosenCell())
-    {
-        int factoryIndex = -1;
-        if (! showingUser)
-            for (int i = 0; i < proc.numFactorySounds(); ++i)
-                if (&proc.factoryCell (i) == c) { factoryIndex = i; break; }
-        proc.chooseSound (c->sound, c->name, factoryIndex);
-        if (auto* ct = findParentComponentOfClass<Content>()) ct->announce ("Playing " + c->name);
-    }
-}
-
-void BanksPage::say (const juce::String& s) { status = s; statusAt = juce::Time::getMillisecondCounter(); repaint(); if (auto* c = findParentComponentOfClass<Content>()) c->announce (s); }
-
-bool BanksPage::confirm (juce::TextButton& b, const juce::String& what)
-{
-    const auto now = juce::Time::getMillisecondCounter();
-    if (armed == &b && now - armedAt < 4000) { armed = nullptr; refresh(); return true; }
-    armed = &b; armedAt = now;
-    say ("Click again to " + what + ".");
-    refresh();
-    return false;
-}
-
-void BanksPage::refresh()
-{
-    bank = juce::jlimit (0, juce::jmax (0, bankCount() - 1), bank);
-    if (showingUser && bank < (int) proc.library.banks.size()) lastUserBank = bank;
-    bankList.updateContent();
-    bankList.selectRow (bank, true, true);
-    cellList.updateContent();
-    cellList.repaint();
-    bankList.repaint();
-    userBtn.setToggleState (showingUser, juce::dontSendNotification);
-    factoryBtn.setToggleState (! showingUser, juce::dontSendNotification);
-    const bool userBank = showingUser && bank < (int) proc.library.banks.size();
-    saveBtn.setEnabled (userBank); nameBtn.setEnabled (userBank); resetBtn.setEnabled (userBank);
-    deleteBtn.setEnabled (showingUser); pasteBtn.setEnabled (clipboard.has_value() && userBank);
-    undoBtn.setEnabled (proc.library.hasUndo);
-    undoBtn.setTooltip (proc.library.hasUndo ? "Undo " + proc.library.undoWhat : juce::String());
-    for (auto* b : { &saveBtn, &resetBtn, &pasteBtn, &deleteBtn })
-        b->setButtonText (armed == b ? "SURE?" : b == &saveBtn ? "SAVE" : b == &resetBtn ? "RESET" : b == &pasteBtn ? "PASTE" : "DELETE");
-    repaint();
-}
-
-void BanksPage::timerCallback()
-{
-    if (armed != nullptr && juce::Time::getMillisecondCounter() - armedAt > 4000) { armed = nullptr; refresh(); }
-    if (status.isNotEmpty() && juce::Time::getMillisecondCounter() - statusAt > 8000) { status.clear(); repaint(); }
-}
-
-int BanksPage::BankModel::getNumRows() { return o.bankCount(); }
-juce::String BanksPage::BankModel::getNameForRow (int row)
-{
-    if (! o.showingUser) return o.proc.factory[(size_t) row].name;
-    return row < (int) o.proc.library.banks.size() ? o.proc.library.banks[(size_t) row].name : juce::String ("Kept");
-}
-void BanksPage::BankModel::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel)
-{
-    const auto& t = themeOf (o);
-    if (sel) { g.setColour (t.value.withAlpha (0.25f)); g.fillRect (0, 0, w, h); }
-    g.setColour (sel ? t.text : t.dim);
-    g.setFont (bodyFont (o, 14.0f, sel));
-    const auto* cells = o.cellsOf (row);
-    g.drawText (getNameForRow (row) + (cells != nullptr ? "  (" + juce::String ((int) cells->size()) + ")" : juce::String()),
-                8, 0, w - 12, h, juce::Justification::centredLeft);
-}
-void BanksPage::BankModel::selectedRowsChanged (int row)
-{
-    if (row < 0 || row == o.bank) return;
-    o.bank = row;
-    o.refresh();
-}
-
-int BanksPage::CellModel::getNumRows() { auto* c = o.cellsOf (o.bank); return c ? (int) c->size() : 0; }
-juce::String BanksPage::CellModel::getNameForRow (int row)
-{
-    auto* c = o.cellsOf (o.bank);
-    return c && row < (int) c->size() ? (*c)[(size_t) row].name : juce::String();
-}
-void BanksPage::CellModel::paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel)
-{
-    const auto& t = themeOf (o);
-    auto* c = o.cellsOf (o.bank);
-    if (c == nullptr || row >= (int) c->size()) return;
-    const auto& cell = (*c)[(size_t) row];
-    const bool playing = cell.name == o.proc.currentName;
-    if (sel) { g.setColour (t.value.withAlpha (0.25f)); g.fillRect (0, 0, w, h); }
-    g.setColour (playing ? t.value : sel ? t.text : t.dim);
-    g.setFont (bodyFont (o, 14.0f, sel || playing));
-    g.drawText (juce::String (row + 1) + "  " + cell.name, 8, 0, w - 50, h, juce::Justification::centredLeft);
-    g.setColour (t.mod);
-    g.drawText (o.cornerLetterFor (cell), w - 46, 0, 40, h, juce::Justification::centredRight);
-}
-void BanksPage::CellModel::listBoxItemDoubleClicked (int, const juce::MouseEvent&) { o.apply(); }
-void BanksPage::CellModel::returnKeyPressed (int) { o.apply(); }
-
-void BanksPage::resized()
-{
-    auto r = getLocalBounds().reduced (12, 8);
-    r.removeFromTop (30);
-    auto left = r.removeFromLeft (220);
-    auto toggles = left.removeFromTop (32);
-    userBtn.setBounds (toggles.removeFromLeft (108).reduced (2));
-    factoryBtn.setBounds (toggles.reduced (2));
-    bankList.setBounds (left.withTrimmedTop (4));
-    r.removeFromLeft (10);
-    auto mid = r.removeFromLeft (380);
-    cellList.setBounds (mid);
-    r.removeFromLeft (14);
-    auto grid = r;
-    const int bw = 112, bh = 34;
-    juce::TextButton* rows[][4] = { { &applyBtn, &saveBtn, &saveNewBtn, &nameBtn },
-                                    { &copyBtn, &pasteBtn, &deleteBtn, &resetBtn },
-                                    { &undoBtn, &cellNowBtn, &exportBtn, &importBtn } };
-    for (int y = 0; y < 3; ++y)
-        for (int x = 0; x < 4; ++x)
-            rows[y][x]->setBounds (grid.getX() + x * (bw + 6), grid.getY() + y * (bh + 8), bw, bh);
-    for (int c = 0; c < 4; ++c)
-        cornerBtns[(size_t) c].setBounds (grid.getX() + c * (56 + 6), grid.getY() + 3 * (bh + 8) + 30, 56, bh);
-}
-
-void BanksPage::paint (juce::Graphics& g)
-{
-    const auto& t = themeOf (*this);
-    auto r = getLocalBounds().toFloat();
-    g.setColour (t.panel);
-    g.fillPath (chamfer (r, 16.0f));
-    g.setColour (t.line);
-    g.strokePath (chamfer (r.reduced (0.5f), 16.0f), juce::PathStrokeType (1.0f));
-    g.setColour (t.value);
-    g.setFont (displayFont (*this, 22.0f));
-    g.drawText ("09", 12, 6, 34, 24, juce::Justification::left);
-    g.fillRect (12.0f, 30.0f, 22.0f, 3.0f);
-    g.setColour (t.text);
-    g.setFont (displayFont (*this, 18.0f));
-    g.drawText ("BANKS", 44, 7, 120, 24, juce::Justification::left);
-    const auto msg = status.isNotEmpty() ? status : proc.library.message;
-    g.setColour (status.isNotEmpty() ? t.text : t.warn);
-    g.setFont (bodyFont (*this, 13.0f));
-    g.drawText (msg, 170, 7, getWidth() - 190, 24, juce::Justification::centredLeft);
-    g.setColour (t.panel2);
-    g.fillRect (bankList.getBounds());
-    g.fillRect (cellList.getBounds());
-    g.setColour (t.dim);
-    g.setFont (bodyFont (*this, 12.0f, true));
-    const int gx = applyBtn.getX();
-    g.drawText ("PAD CORNERS", gx, cornerBtns[0].getY() - 24, 200, 20, juce::Justification::centredLeft);
-    g.setFont (bodyFont (*this, 11.5f));
-    g.drawFittedText ("A " + proc.cornerNames[0] + "   B " + proc.cornerNames[1] + "\nC " + proc.cornerNames[2] + "   D " + proc.cornerNames[3],
-                      gx, cornerBtns[0].getBottom() + 4, 480, 34, juce::Justification::topLeft, 2);
-    g.drawFittedText ("Your User banks live in one file shared by every Shoals: " + proc.library.file().getFullPathName(),
-                      gx + 260, cornerBtns[0].getY(), getWidth() - gx - 280, 34, juce::Justification::centredLeft, 2);
 }
 
 //==============================================================================
@@ -1812,7 +1504,7 @@ namespace
     const char* helpQuick[] =
     {
         "1   Put Shoals on a track. Drop a wav or aif on the window (or LOAD SAMPLE). It sounds at once: Drone is on.",
-        "2   Step through sounds with < and >, or open BANKS. Drag the pad dot to blend the four corner sounds.",
+        "2   Step through sounds with < and >, or click the sound's name for the preset menu. STORE a sound in A to D, then drag the pad dot to morph.",
         "3   Turn Scan +/- (how fast the streams read their loops) and Distance +/- (left: close in, right: spread). Freeze holds the playhead.",
         "4   More channels: SPACE & OUT > Output, then set the track's channel count (Reaper: the Route button)."
     };
@@ -1824,8 +1516,8 @@ namespace
         { "M  or right-click", "MIDI learn" },
         { "[  /  ]", "previous / next sound" },
         { "F  /  Shift+F", "Freeze / Freeze all" },
-        { "1 to 7  (with Ctrl)", "open a page" },
-        { "L  /  B", "load a sample / Banks" },
+        { "1 to 5  (with Ctrl)", "open a page" },
+        { "L  /  P", "load a sample / preset menu" },
         { "H  /  D  /  Esc", "this help / display / close" }
     };
 }
@@ -1891,7 +1583,7 @@ Content::Content (ShoalsProcessor& p, Settings& s)
       droneT (p, "drone", "Drone"), lockLocT (p, "lockLoc", "Lock loc", "Lock locations"), lockPitchT (p, "lockPitch", "Lock pitch"),
       xK (p, "padX", "X", "Pad X"), yK (p, "padY", "Y", "Pad Y"), glideK (p, "glide", "Glide"),
       fadeInK (p, "fadeIn", "Fade in"), fadeOutK (p, "fadeOut", "Fade out"),
-      allShape (p, -1), bars (p), banks (p), displayPanel (s), helpPanel (s)
+      allShape (p, -1), displayPanel (s), helpPanel (s)
 {
     setTitle ("Shoals");
     setWantsKeyboardFocus (true);
@@ -1911,35 +1603,45 @@ Content::Content (ShoalsProcessor& p, Settings& s)
     };
     button (prevBtn, "Previous sound", "Step to the previous factory sound.", [this] { proc.stepSound (-1); });
     button (nextBtn, "Next sound", "Step to the next factory sound.", [this] { proc.stepSound (1); });
-    button (keepBtn, "Keep", "Notes the sound playing now in the Kept list of the Banks page.", [this]
+    button (keepBtn, "Keep", "Notes the sound playing now in the Kept list of the preset menu.", [this]
     {
         auto& lib = proc.library;
         lib.remember ("Keep");
         lib.kept.push_back ({ lib.uniqueName ("Kept " + proc.currentName), proc.captureSound() });
         lib.save();
-        banks.refresh();
         announce ("Kept: " + lib.kept.back().name);
     });
     button (undoSoundBtn, "Undo sound", "Goes back to the sound before the last step (again: forward).", [this] { proc.browserUndo(); });
     button (loadBtn, "Load sample", "Choose a wav, aif, flac, ogg or mp3 file. You can also drop one on the window.", [this] { loadDialog(); });
-    button (banksBtn, "Banks", "Factory and User sounds, saving, pad corners, export and import.", [this] { showTab (6); });
     button (displayBtn, "Display", "Theme, colours, font, size and display rate.", [this] { openDisplay(); });
     button (helpBtn, "Help", "Quick start and keyboard shortcuts.", [this] { openHelp(); });
-    soundLabel.setJustificationType (juce::Justification::centred);
-    soundLabel.setTitle ("Sound");
-    main.addAndMakeVisible (soundLabel);
+    button (soundBtn, "Sound", "The sound playing now. Click for the preset menu: factory and User sounds, save, rename, delete, pad sets, export and import.",
+            [this] { showPresetMenu(); });
 
     // ---- play column
     for (auto* c : std::initializer_list<juce::Component*> { &pad, &droneT, &lockLocT, &lockPitchT, &xK, &yK, &glideK, &fadeInK, &fadeOutK })
         main.addAndMakeVisible (c);
     button (backBtn, "Back", "Clears offsets: back to what the pad blend gives.", [this] { proc.padBack(); announce ("Back to the pad blend"); });
+    for (int c = 0; c < 4; ++c)
+    {
+        const auto letter = juce::String::charToString ((juce::juce_wchar) ('A' + c));
+        storeBtns[(size_t) c].setButtonText (letter);
+        button (storeBtns[(size_t) c], "Store " + letter,
+                "Stores the sound playing now in pad corner " + letter + ". The pad then morphs between the corners you stored.",
+                [this, c, letter]
+                {
+                    proc.storeCorner (c);
+                    announce ("Stored in " + letter + ": " + proc.cornerLabel (c));
+                    pad.repaint();
+                });
+    }
 
     main.addAndMakeVisible (map);
     main.addAndMakeVisible (space);
 
     // ---- page tabs
-    juce::TextButton* tabs[] = { &tabStreams, &tabPer, &tabLoc, &tabMotion, &tabLfo, &tabSpace, &tabBanks };
-    for (int i = 0; i < 7; ++i)
+    juce::TextButton* tabs[] = { &tabStreams, &tabLoc, &tabMotion, &tabLfo, &tabSpace };
+    for (int i = 0; i < 5; ++i)
     {
         tabs[i]->setClickingTogglesState (false);
         tabs[i]->setRadioGroupId (101);
@@ -1967,6 +1669,8 @@ Content::Content (ShoalsProcessor& p, Settings& s)
     allS.add<Knob> (p, "shape", "Shape");
     allS.add<Toggle> (p, "freeze", "Freeze");
     allS.add<Toggle> (p, "freezeAll", "Freeze all");
+    allS.add<Choice> (p, "pitchMode", "Pitch mode");
+    allS.add<Toggle> (p, "tapeGrains", "Tape grains");
     auto& same = allS.add<Action> ("allSame", "Shapes", "ALL SAME", "All same shape", "Gives every stream the same grain window: the group's shape.");
     same.button.onClick = [this] { proc.allSameShape(); announce ("Every stream has the same shape"); };
     main.addAndMakeVisible (allS);
@@ -1974,7 +1678,7 @@ Content::Content (ShoalsProcessor& p, Settings& s)
 
     for (int k = 0; k < shoals::kStreams; ++k)
     {
-        auto sec = std::make_unique<Section> (juce::String (k + 1), "STREAM " + juce::String (k + 1), 8, 92, 96);
+        auto sec = std::make_unique<Section> (juce::String (k + 1), "STREAM " + juce::String (k + 1), 9, 90, 96);
         auto id = [k] (const char* f) { return sId (k, f); };
         const juce::String pre = "Stream " + juce::String (k + 1) + " ";
         sec->add<Knob> (p, id ("semi"), "Pitch", pre + "pitch");
@@ -1992,70 +1696,14 @@ Content::Content (ShoalsProcessor& p, Settings& s)
         sec->add<Knob> (p, id ("scan"), "Scan", pre + "scan");
         sec->add<Knob> (p, id ("az"), "Direction", pre + "direction");
         sec->add<Knob> (p, id ("el"), "Height", pre + "height");
+        sec->add<Toggle> (p, id ("mute"), "Mute", pre + "mute");
+        sec->add<Toggle> (p, id ("solo"), "Solo", pre + "solo");
+        sec->add<Choice> (p, id ("frz"), "Freeze", pre + "freeze");
         streamShape[(size_t) k] = std::make_unique<ShapeView> (p, k);
         sec->addAndMakeVisible (*streamShape[(size_t) k]);
         main.addChildComponent (*sec);
         streamS[(size_t) k] = std::move (sec);
     }
-
-    // ---- PER STREAM
-    main.addAndMakeVisible (perS);
-    perS.addAndMakeVisible (bars);
-    static const char* wanderIDs[] = { "wTone", "wVol", "wDens", "wSpeed" };
-    for (int r = 0; r < 4; ++r)
-    {
-        auto& b = rowBtns[(size_t) r];
-        b.setButtonText (juce::String (rowNames[r]).toUpperCase());
-        b.setRadioGroupId (103);
-        b.setTitle (juce::String ("Row ") + rowNames[r]);
-        b.setDescription (juce::String ("Draw each stream's ") + rowNames[r] + ".");
-        b.setWantsKeyboardFocus (true);
-        b.onClick = [this, r]
-        {
-            bars.setRow (r);
-            for (int i = 0; i < 4; ++i) { rowBtns[(size_t) i].setToggleState (i == r, juce::dontSendNotification); wanderK[(size_t) i]->setVisible (i == r); }
-            announce (juce::String ("Row ") + rowNames[r]);
-        };
-        perS.addAndMakeVisible (b);
-        wanderK[(size_t) r] = std::make_unique<Knob> (p, wanderIDs[r], "Wander", juce::String ("Wander ") + rowNames[r]);
-        perS.addChildComponent (*wanderK[(size_t) r]);
-    }
-    rowBtns[0].setToggleState (true, juce::dontSendNotification);
-
-    // mute / solo under each bar
-    for (int k = 0; k < shoals::kStreams; ++k)
-    {
-        auto setupMS = [&] (juce::TextButton& b, const char* field, const juce::String& text, const juce::String& title)
-        {
-            b.setButtonText (text);
-            b.setClickingTogglesState (true);
-            b.setTitle (title);
-            b.setDescription (describe (sId (k, field)));
-            b.setWantsKeyboardFocus (true);
-            b.addMouseListener (this, false);
-            perS.addAndMakeVisible (b);
-            msAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, sId (k, field), b));
-        };
-        setupMS (muteB[(size_t) k], "mute", "M", "Stream " + juce::String (k + 1) + " mute");
-        setupMS (soloB[(size_t) k], "solo", "S", "Stream " + juce::String (k + 1) + " solo");
-        muteB[(size_t) k].getProperties().set ("warnWhenOn", true);
-        soloB[(size_t) k].onClick = [this, k]
-        {
-            // Alt-click: this stream alone
-            if (juce::ModifierKeys::currentModifiers.isAltDown() && soloB[(size_t) k].getToggleState())
-                for (int i = 0; i < shoals::kStreams; ++i) if (i != k) proc.setParam (sId (i, "solo"), 0.0f);
-        };
-    }
-    clearMsBtn.setTitle ("Clear mute and solo");
-    clearMsBtn.setDescription ("Every stream plays again: clears all mutes and solos.");
-    clearMsBtn.setWantsKeyboardFocus (true);
-    clearMsBtn.onClick = [this]
-    {
-        for (int i = 0; i < shoals::kStreams; ++i) { proc.setParam (sId (i, "mute"), 0.0f); proc.setParam (sId (i, "solo"), 0.0f); }
-        announce ("Mute and solo cleared");
-    };
-    perS.addAndMakeVisible (clearMsBtn);
-    wanderK[0]->setVisible (true);
 
     // ---- LOCATIONS
     locS.add<Knob> (p, "distance", "Distance");
@@ -2093,6 +1741,11 @@ Content::Content (ShoalsProcessor& p, Settings& s)
     motionS.add<Knob> (p, "mvScan", "Moves Scan", "Motion moves scan");
     motionS.add<Knob> (p, "mvDens", "Moves Dens", "Motion moves density");
     motionS.add<Knob> (p, "mvTone", "Moves Tone", "Motion moves tone");
+    motionS.addGap();
+    motionS.add<Knob> (p, "wTone", "Wander tone", "Wander tone");
+    motionS.add<Knob> (p, "wVol", "Wander vol", "Wander volume");
+    motionS.add<Knob> (p, "wDens", "Wander dens", "Wander density");
+    motionS.add<Knob> (p, "wSpeed", "Wander scan", "Wander speed");
     main.addAndMakeVisible (motionS);
 
     // ---- LFOs
@@ -2108,7 +1761,11 @@ Content::Content (ShoalsProcessor& p, Settings& s)
         row.depth = std::make_unique<Knob> (p, id + "depth", "Depth", n + " LFO depth", true);
         row.centre = std::make_unique<Knob> (p, id + "centre", i >= 2 ? "Offset" : "Centre", n + " LFO centre", true);
         row.trace = std::make_unique<LfoTrace> (p, i);
-        for (auto* c : std::initializer_list<juce::Component*> { row.on.get(), row.shape.get(), row.rate.get(), row.depth.get(), row.centre.get(), row.trace.get() })
+        row.phase = std::make_unique<Knob> (p, id + "phase", "Phase", n + " LFO phase spread", true);
+        row.ratevar = std::make_unique<Knob> (p, id + "ratevar", "Rate var", n + " LFO rate variation", true);
+        row.mask = std::make_unique<StreamMask> (p, id + "mask", n + " LFO streams");
+        for (auto* c : std::initializer_list<juce::Component*> { row.on.get(), row.shape.get(), row.rate.get(), row.depth.get(), row.centre.get(),
+                                                                 row.phase.get(), row.ratevar.get(), row.mask.get(), row.trace.get() })
             lfoS.addAndMakeVisible (c);
         if (i == 0) { row.cont = std::make_unique<Toggle> (p, "pitchCont", "Continuous", "Pitch continuous"); lfoS.addAndMakeVisible (*row.cont); }
         if (i == 1)
@@ -2147,7 +1804,6 @@ Content::Content (ShoalsProcessor& p, Settings& s)
     main.addAndMakeVisible (multiS);
     main.addAndMakeVisible (fadersS);
 
-    main.addAndMakeVisible (banks);
 
     // ---- panels
     addChildComponent (displayPanel);
@@ -2221,19 +1877,16 @@ void Content::closePanels()
 
 void Content::showTab (int t)
 {
-    tab = juce::jlimit (0, 6, t);
-    juce::TextButton* tabs[] = { &tabStreams, &tabPer, &tabLoc, &tabMotion, &tabLfo, &tabSpace, &tabBanks };
-    for (int i = 0; i < 7; ++i) tabs[i]->setToggleState (i == tab, juce::dontSendNotification);
+    tab = juce::jlimit (0, 4, t);
+    juce::TextButton* tabs[] = { &tabStreams, &tabLoc, &tabMotion, &tabLfo, &tabSpace };
+    for (int i = 0; i < 5; ++i) tabs[i]->setToggleState (i == tab, juce::dontSendNotification);
     for (auto& b : streamTabs) b.setVisible (tab == 0);
     allS.setVisible (tab == 0 && streamTab < 0);
     for (int k = 0; k < shoals::kStreams; ++k) streamS[(size_t) k]->setVisible (tab == 0 && streamTab == k);
-    perS.setVisible (tab == 1);
-    locS.setVisible (tab == 2);
-    motionS.setVisible (tab == 3);
-    lfoS.setVisible (tab == 4);
-    toneS.setVisible (tab == 5); multiS.setVisible (tab == 5); fadersS.setVisible (tab == 5);
-    banks.setVisible (tab == 6);
-    if (tab == 6) banks.refresh();
+    locS.setVisible (tab == 1);
+    motionS.setVisible (tab == 2);
+    lfoS.setVisible (tab == 3);
+    toneS.setVisible (tab == 4); multiS.setVisible (tab == 4); fadersS.setVisible (tab == 4);
     resized();
 }
 
@@ -2264,10 +1917,9 @@ void Content::soundChanged()
         idx = proc.currentFactory;
     const auto text = (idx >= 0 ? "#" + juce::String (idx + 1) + juce::String::fromUTF8 (" \xc2\xb7 ") : juce::String())
                     + (proc.currentName.isEmpty() ? juce::String ("(no name)") : proc.currentName);
-    soundLabel.setText (text, juce::dontSendNotification);
-    soundLabel.setDescription ("Sound playing now: " + text + ". " + juce::String (proc.numFactorySounds()) + " factory sounds.");
+    soundBtn.setButtonText (text + juce::String::fromUTF8 ("  \xe2\x96\xbe"));
+    soundBtn.setDescription ("Sound playing now: " + text + ". " + juce::String (proc.numFactorySounds()) + " factory sounds.");
     undoSoundBtn.setEnabled (proc.canBrowserUndo());
-    if (banks.isVisible()) banks.refresh();
     repaint();
 }
 
@@ -2277,7 +1929,7 @@ bool Content::keyPressed (const juce::KeyPress& k)
     if (k.getModifiers().isCommandDown())
     {
         const auto c = k.getKeyCode();
-        if (c >= '1' && c <= '7') { showTab (c - '1'); return true; }
+        if (c >= '1' && c <= '5') { showTab (c - '1'); return true; }
         return false;
     }
     const auto ch = k.getTextCharacter();
@@ -2296,7 +1948,7 @@ bool Content::keyPressed (const juce::KeyPress& k)
         case '[': proc.stepSound (-1); announce (proc.currentName); return true;
         case ']': proc.stepSound (1); announce (proc.currentName); return true;
         case 'l': case 'L': loadDialog(); return true;
-        case 'b': case 'B': showTab (6); return true;
+        case 'b': case 'B': case 'p': case 'P': showPresetMenu(); return true;
         default: break;
     }
     return false;
@@ -2320,6 +1972,10 @@ void Content::timerCallback()
     backBtn.setColour (juce::TextButton::buttonColourId, proc.padHasOffsets() ? themeOf (*this).warn.withAlpha (0.6f) : themeOf (*this).panel2);
     backBtn.setEnabled (proc.padHasOffsets());
     undoSoundBtn.setEnabled (proc.canBrowserUndo());
+    for (int c = 0; c < 4; ++c)
+        storeBtns[(size_t) c].setColour (juce::TextButton::buttonColourId,
+                                         proc.cornerStored[(size_t) c] ? themeOf (*this).value.withAlpha (0.35f) : themeOf (*this).panel2);
+    backBtn.setVisible (proc.anyCornerStored());
 
     // grey what does nothing now
     const int type = (int) std::lround (proc.getParam ("mType"));
@@ -2417,28 +2073,29 @@ void Content::resized()
     // top bar
     int x = 210;
     auto place = [&x] (juce::Component& c, int w) { c.setBounds (x, 17, w, 32); x += w + 6; };
-    place (prevBtn, 34); place (soundLabel, 300); place (nextBtn, 34); place (keepBtn, 72); place (undoSoundBtn, 72);
+    place (prevBtn, 34); place (soundBtn, 330); place (nextBtn, 34); place (keepBtn, 72); place (undoSoundBtn, 72);
     x += 14;
-    place (loadBtn, 130); place (banksBtn, 86);
+    place (loadBtn, 130);
     x = getWidth() - 24 - 186;
     place (displayBtn, 96); place (helpBtn, 84);
 
-    // play column: pad, toggles, knobs
-    pad.setBounds (22, 94, 196, 196);
+    // play column: pad, toggles, STORE A-D, knobs
+    pad.setBounds (22, 94, 196, 180);
     droneT.setBounds (224, 92, 72, 56);
     lockLocT.setBounds (224, 150, 72, 56);
     lockPitchT.setBounds (224, 208, 72, 56);
-    backBtn.setBounds (228, 268, 64, 26);
-    xK.setBounds (18, 298, 92, 70);  yK.setBounds (110, 298, 92, 70);  glideK.setBounds (202, 298, 92, 70);
-    fadeInK.setBounds (18, 366, 92, 70); fadeOutK.setBounds (110, 366, 92, 70);
+    backBtn.setBounds (228, 280, 64, 24);
+    for (int c = 0; c < 4; ++c) storeBtns[(size_t) c].setBounds (70 + c * 37, 280, 33, 24);
+    xK.setBounds (18, 308, 92, 64);  yK.setBounds (110, 308, 92, 64);  glideK.setBounds (202, 308, 92, 64);
+    fadeInK.setBounds (18, 372, 92, 64); fadeOutK.setBounds (110, 372, 92, 64);
 
     map.setBounds (308, 64, 692, 376);
     space.setBounds (1008, 64, 260, 376);
 
     // page tabs
-    juce::TextButton* tabs[] = { &tabStreams, &tabPer, &tabLoc, &tabMotion, &tabLfo, &tabSpace, &tabBanks };
+    juce::TextButton* tabs[] = { &tabStreams, &tabLoc, &tabMotion, &tabLfo, &tabSpace };
     int tx = 12;
-    for (auto* b : tabs) { b->setBounds (tx, 448, 128, 30); tx += 132; }
+    for (auto* b : tabs) { b->setBounds (tx, 448, 140, 30); tx += 144; }
 
     const juce::Rectangle<int> page (12, 486, getWidth() - 24, 310);
     if (tab == 0)
@@ -2454,21 +2111,6 @@ void Content::resized()
                                                 page.getWidth() - streamS[(size_t) k]->preferredWidth() - 24, page.getHeight() - 60);
         }
     }
-    perS.setBounds (page);
-    {
-        int rx = 160;
-        for (auto& b : rowBtns) { b.setBounds (rx, 8, 104, 26); rx += 110; }
-        bars.setBounds (14, 44, page.getWidth() - 160, page.getHeight() - 90);
-        const float bw = (float) (bars.getWidth() - 16) / (float) shoals::kStreams;
-        for (int k = 0; k < shoals::kStreams; ++k)
-        {
-            const int cx = bars.getX() + 8 + (int) (bw * ((float) k + 0.5f));
-            muteB[(size_t) k].setBounds (cx - 42, bars.getBottom() + 4, 40, 26);
-            soloB[(size_t) k].setBounds (cx + 2, bars.getBottom() + 4, 40, 26);
-        }
-        clearMsBtn.setBounds (page.getWidth() - 136, page.getHeight() - 42, 112, 30);
-        for (auto& w : wanderK) w->setBounds (page.getWidth() - 136, 60, 112, 100);
-    }
     locS.setBounds (page);
     motionS.setBounds (page);
     lfoS.setBounds (page);
@@ -2477,25 +2119,245 @@ void Content::resized()
         for (int i = 0; i < shoals::kLfos; ++i)
         {
             auto& row = lfoRows[(size_t) i];
-            row.on->setBounds (14, y, 130, 64);
-            row.shape->setBounds (150, y, 120, 64);
-            row.rate->setBounds (276, y, 140, 64);
-            row.depth->setBounds (420, y, 140, 64);
-            row.centre->setBounds (564, y, 140, 64);
-            if (row.posDepth)  row.posDepth->setBounds (420, y, 140, 64);
-            if (row.posCentre) row.posCentre->setBounds (564, y, 140, 64);
-            if (row.cont) row.cont->setBounds (710, y, 120, 64);
-            if (row.mode) row.mode->setBounds (710, y, 120, 64);
-            row.trace->setBounds (840, y + 18, 220, 42);
+            row.on->setBounds (10, y, 118, 64);
+            row.shape->setBounds (130, y, 100, 64);
+            row.rate->setBounds (234, y, 126, 64);
+            row.depth->setBounds (362, y, 126, 64);
+            row.centre->setBounds (490, y, 126, 64);
+            if (row.posDepth)  row.posDepth->setBounds (362, y, 126, 64);
+            if (row.posCentre) row.posCentre->setBounds (490, y, 126, 64);
+            row.phase->setBounds (618, y, 118, 64);
+            row.ratevar->setBounds (738, y, 118, 64);
+            if (row.cont) row.cont->setBounds (858, y, 104, 64);
+            if (row.mode) row.mode->setBounds (858, y, 104, 64);
+            if (i == 2) smoothK->setBounds (858, y, 104, 64);
+            row.mask->setBounds (966, y + 14, 180, 40);
+            row.trace->setBounds (1150, y + 16, 86, 40);
             y += 66;
         }
-        smoothK->setBounds (1090, 60, 120, 100);
     }
     toneS.setBounds (page.getX(), page.getY(), toneS.preferredWidth(), 150);
     fadersS.setBounds (page.getX(), page.getY() + 156, fadersS.preferredWidth(), 154);
     multiS.setBounds (page.getX() + juce::jmax (toneS.preferredWidth(), fadersS.preferredWidth()) + 8, page.getY(),
                       multiS.preferredWidth(), page.getHeight());
-    banks.setBounds (page);
+}
+
+//==============================================================================
+// The preset menu (click on the sound's name)
+//==============================================================================
+void Content::askText (const juce::String& title, const juce::String& message, const juce::String& initial,
+                       std::function<void (const juce::String&)> done, const juce::StringArray& choices,
+                       int initialChoice, std::function<void (const juce::String&, int)> doneWithChoice)
+{
+    auto* w = new juce::AlertWindow (title, message, juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("text", initial);
+    if (! choices.isEmpty()) w->addComboBox ("choice", choices, "Bank");
+    if (auto* cb = w->getComboBoxComponent ("choice")) cb->setSelectedItemIndex (initialChoice, juce::dontSendNotification);
+    w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<Content> safe (this);
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w, done, doneWithChoice] (int r)
+    {
+        if (safe == nullptr || r != 1) return;
+        const auto text = w->getTextEditorContents ("text").trim();
+        if (text.isEmpty()) return;
+        if (doneWithChoice) { auto* cb = w->getComboBoxComponent ("choice"); doneWithChoice (text, cb ? cb->getSelectedItemIndex() : 0); }
+        else if (done) done (text);
+    }), true);
+}
+
+void Content::confirmThen (const juce::String& title, const juce::String& message, std::function<void()> done)
+{
+    juce::Component::SafePointer<Content> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title).withMessage (message)
+                                      .withButton ("OK").withButton ("Cancel").withAssociatedComponent (this),
+                                  [safe, done] (int r) { if (safe != nullptr && r == 1 && done) done(); });
+}
+
+void Content::showPresetMenu()
+{
+    auto& lib = proc.library;
+    lib.reloadIfChanged();
+    juce::PopupMenu menu;
+
+    // sounds: factory families, then User banks, then Kept
+    enum { factoryBase = 1000, userBase = 100000, keptBase = 90000, padBase = 80000 };
+    juce::PopupMenu factory;
+    int flat = 0;
+    for (auto& bank : proc.factory)
+    {
+        juce::PopupMenu sub;
+        for (auto& cell : bank.cells)
+        {
+            sub.addItem (factoryBase + flat, cell.name, true, cell.name == proc.currentName && proc.currentUserBank < 0);
+            ++flat;
+        }
+        factory.addSubMenu (bank.name, sub);
+    }
+    menu.addSubMenu ("Factory", factory);
+
+    juce::PopupMenu user;
+    for (int b = 0; b < (int) lib.banks.size(); ++b)
+    {
+        juce::PopupMenu sub;
+        const auto& cells = lib.banks[(size_t) b].cells;
+        for (int c = 0; c < (int) cells.size(); ++c)
+            sub.addItem (userBase + b * 100 + c, cells[(size_t) c].name, true, proc.currentUserBank == b && proc.currentUserCell == c);
+        if (cells.empty()) sub.addItem (-1, "(empty)", false);
+        user.addSubMenu (lib.banks[(size_t) b].name + "  (" + juce::String ((int) cells.size()) + ")", sub);
+    }
+    menu.addSubMenu ("User", user);
+    juce::PopupMenu kept;
+    for (int c = 0; c < (int) lib.kept.size(); ++c) kept.addItem (keptBase + c, lib.kept[(size_t) c].name);
+    menu.addSubMenu ("Kept", kept, ! lib.kept.empty());
+
+    menu.addSeparator();
+    const bool fromUser = proc.currentUserBank >= 0 && proc.currentUserBank < (int) lib.banks.size()
+                       && proc.currentUserCell < (int) lib.banks[(size_t) proc.currentUserBank].cells.size();
+    menu.addItem (1, fromUser ? "Save  (into " + lib.banks[(size_t) proc.currentUserBank].cells[(size_t) proc.currentUserCell].name + ")" : juce::String ("Save"),
+                  fromUser && ! lib.readOnly);
+    menu.addItem (2, "Save as new...", ! lib.readOnly);
+    menu.addItem (3, "Rename...", fromUser && ! lib.readOnly);
+    menu.addItem (4, "Delete", fromUser && ! lib.readOnly);
+
+    menu.addSeparator();
+    juce::PopupMenu pads;
+    for (int i = 0; i < (int) lib.padSets.size(); ++i) pads.addItem (padBase + i, lib.padSets[(size_t) i].name);
+    menu.addSubMenu ("Pad sets", pads, ! lib.padSets.empty());
+    menu.addItem (5, "Save pad set...", proc.anyCornerStored() && ! lib.readOnly);
+    menu.addItem (6, "Clear the pad corners", proc.anyCornerStored());
+
+    menu.addSeparator();
+    menu.addItem (7, lib.hasUndo ? "Undo " + lib.undoWhat : juce::String ("Undo"), lib.hasUndo);
+    menu.addItem (8, "Export...");
+    menu.addItem (9, "Import...", ! lib.readOnly);
+    menu.addItem (10, "Show the library file");
+    if (lib.message.isNotEmpty()) { menu.addSeparator(); menu.addItem (-1, lib.message, false); }
+
+    juce::Component::SafePointer<Content> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&soundBtn).withMinimumWidth (soundBtn.getWidth()),
+                        [safe] (int r)
+    {
+        if (safe == nullptr || r <= 0) return;
+        auto& self = *safe;
+        auto& p = self.proc;
+        auto& l = p.library;
+        auto bankNames = [&l] { juce::StringArray a; for (auto& b : l.banks) a.add (b.name); return a; };
+
+        if (r >= userBase)
+        {
+            const int b = (r - userBase) / 100, c = (r - userBase) % 100;
+            if (b < (int) l.banks.size() && c < (int) l.banks[(size_t) b].cells.size())
+            {
+                const auto cell = l.banks[(size_t) b].cells[(size_t) c];
+                p.chooseSound (cell.sound, cell.name);
+                p.currentUserBank = b; p.currentUserCell = c;
+                self.announce ("Playing " + cell.name);
+            }
+            return;
+        }
+        if (r >= factoryBase && r < padBase) { p.chooseFactory (r - factoryBase); self.announce ("Playing " + p.currentName); return; }
+        if (r >= keptBase)
+        {
+            const int c = r - keptBase;
+            if (c < (int) l.kept.size()) { p.chooseSound (l.kept[(size_t) c].sound, l.kept[(size_t) c].name); self.announce ("Playing " + p.currentName); }
+            return;
+        }
+        if (r >= padBase) { p.loadPadSet (r - padBase); self.announce ("Pad set loaded"); self.pad.repaint(); return; }
+
+        switch (r)
+        {
+            case 1:
+                l.remember ("Save");
+                l.banks[(size_t) p.currentUserBank].cells[(size_t) p.currentUserCell].sound = p.captureSound();
+                l.save();
+                self.announce ("Saved " + p.currentName);
+                break;
+            case 2:
+                self.askText ("Save as new", "Name of the new sound, and the bank to put it in:", p.currentName, nullptr, bankNames(),
+                              juce::jmax (0, p.currentUserBank),
+                              [safe] (const juce::String& name, int bank)
+                              {
+                                  if (safe == nullptr) return;
+                                  auto& pp = safe->proc;
+                                  const auto [b, c] = pp.library.saveNew (bank, pp.captureSound(), name);
+                                  if (b < 0) { safe->announce (pp.library.message); return; }
+                                  auto& cell = pp.library.banks[(size_t) b].cells[(size_t) c];
+                                  cell.name = name;                 // keep the exact name typed
+                                  pp.library.save();
+                                  pp.currentName = name; pp.currentUserBank = b; pp.currentUserCell = c;
+                                  safe->soundChanged();
+                                  safe->announce ("Saved " + name + " in " + pp.library.banks[(size_t) b].name);
+                              });
+                break;
+            case 3:
+                self.askText ("Rename", "New name for this sound:", p.currentName, [safe] (const juce::String& name)
+                {
+                    if (safe == nullptr) return;
+                    auto& pp = safe->proc;
+                    pp.library.remember ("Rename");
+                    pp.library.banks[(size_t) pp.currentUserBank].cells[(size_t) pp.currentUserCell].name = name;
+                    pp.library.save();
+                    pp.currentName = name;
+                    safe->soundChanged();
+                });
+                break;
+            case 4:
+                self.confirmThen ("Delete", "Delete " + p.currentName + " from " + l.banks[(size_t) p.currentUserBank].name + "?", [safe]
+                {
+                    if (safe == nullptr) return;
+                    auto& pp = safe->proc;
+                    pp.library.remember ("Delete");
+                    auto& cells = pp.library.banks[(size_t) pp.currentUserBank].cells;
+                    cells.erase (cells.begin() + pp.currentUserCell);
+                    pp.library.save();
+                    pp.currentUserBank = pp.currentUserCell = -1;
+                    safe->announce ("Deleted. Undo is in the preset menu.");
+                });
+                break;
+            case 5:
+                self.askText ("Save pad set", "Name for these four pad corners:", "Pad set", [safe] (const juce::String& name)
+                {
+                    if (safe == nullptr) return;
+                    safe->proc.savePadSet (name);
+                    safe->announce ("Pad set saved");
+                });
+                break;
+            case 6:
+                p.clearCorners();
+                self.pad.repaint();
+                self.announce ("Pad corners cleared");
+                break;
+            case 7:
+                if (l.undo()) self.announce ("Undone: " + l.undoWhat);
+                break;
+            case 8:
+            {
+                self.chooser = std::make_unique<juce::FileChooser> ("Export User banks and pad sets",
+                    juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Shoals banks.json"), "*.json");
+                self.chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                             | juce::FileBrowserComponent::warnAboutOverwriting, [safe] (const juce::FileChooser& fc)
+                {
+                    if (safe != nullptr && fc.getResult() != juce::File()) safe->announce (safe->proc.library.exportTo (fc.getResult()));
+                });
+                break;
+            }
+            case 9:
+            {
+                self.chooser = std::make_unique<juce::FileChooser> ("Import banks", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.json");
+                self.chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& fc)
+                {
+                    if (safe != nullptr && fc.getResult() != juce::File()) safe->announce (safe->proc.library.importFrom (fc.getResult()));
+                });
+                break;
+            }
+            case 10:
+                if (l.file().existsAsFile()) l.file().revealToUser();
+                else self.announce ("No library file yet: it is made the first time you save.");
+                break;
+            default: break;
+        }
+    });
 }
 
 //==============================================================================

@@ -35,6 +35,8 @@ enum LfoIndex     { LfoPitch = 0, LfoPlayhead, LfoBottom, LfoTop };
 enum PlaceBy      { PlaceSpread = 0, PlaceEachStream, PlaceLoop, PlaceReading, PlacePitch, PlaceTone };
 enum Height       { HFlat = 0, HDome, HSphere, HPitch, HLevel, HOrder };
 enum MotionSize   { SizeShort = 0, SizeMedium, SizeLong };
+enum StreamFreeze { FrzOff = 0, FrzFreeze, FrzHold };
+enum PitchMode    { PitchWarp = 0, PitchTape };
 
 inline juce::StringArray motionTypeNames()   { return { "swell", "breathe", "pulse", "wave" }; }
 inline juce::StringArray distributionNames() { return { "even", "cluster", "random" }; }
@@ -44,6 +46,8 @@ inline juce::StringArray lfoShapeNames()     { return { "sine", "pulse", "saw", 
 inline juce::StringArray coupleAsNames()     { return { "object", "texture" }; }
 inline juce::StringArray sizeNames()         { return { "short", "medium", "long" }; }
 inline juce::StringArray playheadModeNames() { return { "Speed", "Pos" }; }
+inline juce::StringArray freezeNames()       { return { "Off", "Freeze", "Hold" }; }
+inline juce::StringArray pitchModeNames()    { return { "Warp", "Tape" }; }
 inline juce::StringArray placeByNames()      { return { "Spread", "Each stream", "Loop position", "Reading point", "Pitch", "Tone" }; }
 inline juce::StringArray heightNames()       { return { "Flat", "Dome", "Sphere", "Pitch", "Motion level", "Stream order" }; }
 inline juce::StringArray outputNames()
@@ -153,6 +157,11 @@ struct Params
     float lfoSmooth = 0.0f;
     float levelDb[kStreams] {};
     bool  mute[kStreams] {}, solo[kStreams] {};
+    int   frz[kStreams] {};                       // Off / Freeze (loop stays put) / Hold (reading point too)
+    int   pitchMode = PitchWarp;
+    bool  tapeGrains = false;                     // Tape: the grain clock follows the pitch too
+    float lfoPhaseSpread[kLfos] {}, lfoRateVar[kLfos] {};
+    int   lfoMask[kLfos] { 511, 511, 511, 511 };
     float az[kStreams] {}, el[kStreams] {};
     int   output = 0, placeBy = PlaceSpread, height = HFlat;
     float spWidth = 1.0f, scatter = 0.0f, rotate = 0.0f;
@@ -168,6 +177,7 @@ public:
     {
         for (auto& a : viewGrainStream) a.store (-1);
         heldNotes.reserve (128);
+        contRateMulK.fill (1.0f);
         buildTables();
     }
 
@@ -292,7 +302,6 @@ public:
             }
 
             // continuous pitch (Pitch LFO / notes in "continuous") and Age wow & flutter
-            const float rateMul = contRateMul * ageRateMul;
 
             float acc[kMaxOut] {};
             int active = 0;
@@ -312,7 +321,7 @@ public:
                 sL *= env; sR *= env;
                 for (int c = 0; c < nOut; ++c)
                     acc[c] += sL * g.gL[c] + sR * g.gR[c];
-                g.pos += g.rate * (g.cont ? rateMul : ageRateMul);
+                g.pos += g.rate * (g.cont ? contRateMulK[(size_t) g.stream] * ageRateMul : ageRateMul);
                 if (++g.age >= g.len) g.active = false;
             }
             viewActiveGrains = active;
@@ -357,6 +366,7 @@ public:
         std::atomic<float> loopStart { 0 }, loopLen { 0 }, read { 0 }, level { 0 }, motion { 0 }, band { 0 };
         std::atomic<float> az { 0 }, el { 0 }, scan { 0 }, widthSec { 0 }, rate { 0 };
         std::atomic<bool>  on { false };
+        std::atomic<int>   frz { 0 };
     };
     std::array<StreamView, kStreams> viewStreams;
     std::array<std::atomic<int>, kMaxGrains>   viewGrainStream;   // -1 = free
@@ -394,6 +404,10 @@ private:
         double centre = 0.0;          // loop centre, samples (may be outside the sample: edges decide)
         double offsetSm = 0.0;        // smoothed offset from the playhead (seconds) - streams slide
         bool   offsetInit = false;
+        double anchor = 0.0;          // per stream Freeze: where the loop stays
+        float  anchorMix = 0.0f;
+        bool   frozen = false, anchorInit = false, holding = false, holdInit = false;
+        double heldRead = 0.0;
         double loopLen = 1.0;         // samples
         double phase = 0.0, triPhase = 0.0, randPos = 0.5, randTarget = 0.5;
         double readPos = 0.0;         // samples
@@ -525,13 +539,13 @@ private:
     }
 
     //--------------------------------------------------------------------------
-    float lfoValue (int i, float ph) const
+    static float lfoValue (int shape, float ph, float holdValue)
     {
-        switch (lfoShapeNow[(size_t) i])
+        switch (shape)
         {
             case LPulse:      return ph < 0.5f ? 1.0f : -1.0f;
             case LSaw:        return 2.0f * ph - 1.0f;
-            case LSampleHold: return lfoHold[(size_t) i];
+            case LSampleHold: return holdValue;
             default:          return std::sin (ph * juce::MathConstants<float>::twoPi);
         }
     }
@@ -565,32 +579,51 @@ private:
         const bool snapped = snapNext;
         snapNext = false;
 
-        // ---- LFOs
+        // ---- LFOs: one shared clock (view, Playhead in Speed mode) and one per stream,
+        // spread in phase (Phase) and in speed (Rate var), only on the streams chosen (mask)
         float lfo[kLfos] {};
         const float smA = p.lfoSmooth <= 0.001f ? 1.0f : 1.0f - std::exp (-dt / (p.lfoSmooth * 0.3f));
+        const int nStreams = juce::jlimit (1, kStreams, p.streams);
         for (int i = 0; i < kLfos; ++i)
         {
-            lfoShapeNow[(size_t) i] = p.lfoShape[i];
+            const int shape = p.lfoShape[i];
             float ph = lfoPhase[(size_t) i] + cur.lfoRate[i] * dt;
             if (ph >= 1.0f) { ph -= std::floor (ph); lfoHold[(size_t) i] = nextRandF() * 2.0f - 1.0f; }
             lfoPhase[(size_t) i] = ph;
-            const float raw = p.lfoOn[i] ? lfoValue (i, ph) : 0.0f;
+            const float raw = p.lfoOn[i] ? lfoValue (shape, ph, lfoHold[(size_t) i]) : 0.0f;
             lfoSm[(size_t) i] += (raw - lfoSm[(size_t) i]) * smA;
             lfo[i] = lfoSm[(size_t) i];
             viewLfo[(size_t) i].store (p.lfoOn[i] ? lfo[i] : -2.0f);
+
+            for (int k = 0; k < kStreams; ++k)
+            {
+                const float dev = (hash01 (k, i, 41) * 2.0f - 1.0f) * 0.5f;          // up to +/-50 %
+                float& pk = lfoPhaseS[(size_t) i][(size_t) k];
+                pk += cur.lfoRate[i] * (1.0f + p.lfoRateVar[i] * dev) * dt;
+                if (pk >= 1.0f) { pk -= std::floor (pk); lfoHoldS[(size_t) i][(size_t) k] = nextRandF() * 2.0f - 1.0f; }
+                float phk = pk + p.lfoPhaseSpread[i] * (float) k / (float) nStreams;
+                phk -= std::floor (phk);
+                const bool target = p.lfoOn[i] && ((p.lfoMask[i] >> k) & 1) != 0;
+                const float rk = target ? lfoValue (shape, phk, lfoHoldS[(size_t) i][(size_t) k]) : 0.0f;
+                float& sk = lfoSmS[(size_t) i][(size_t) k];
+                sk += (rk - sk) * smA;
+            }
         }
-        // Pitch LFO: swings around Centre by Depth; Bottom / Top drift move the low and high ends (octaves)
-        float pitchLfo = 0.0f;
-        if (p.lfoOn[LfoPitch])
+        // Pitch LFO per stream: swings around Centre by Depth; Bottom / Top drift move the low and high ends (octaves)
+        for (int k = 0; k < kStreams; ++k)
         {
-            const float v = lfo[LfoPitch];
-            float lowEnd = -cur.lfoDepth[LfoPitch], highEnd = cur.lfoDepth[LfoPitch];
-            if (p.lfoOn[LfoBottom]) lowEnd  += 12.0f * (cur.lfoDepth[LfoBottom] * lfo[LfoBottom] + cur.lfoCentre[LfoBottom]);
-            if (p.lfoOn[LfoTop])    highEnd += 12.0f * (cur.lfoDepth[LfoTop] * lfo[LfoTop] + cur.lfoCentre[LfoTop]);
-            pitchLfo = cur.lfoCentre[LfoPitch] + (v >= 0.0f ? v * highEnd : -v * lowEnd);
+            float pitchLfo = 0.0f;
+            if (p.lfoOn[LfoPitch] && ((p.lfoMask[LfoPitch] >> k) & 1) != 0)
+            {
+                const float v = lfoSmS[LfoPitch][(size_t) k];
+                float lowEnd = -cur.lfoDepth[LfoPitch], highEnd = cur.lfoDepth[LfoPitch];
+                if (p.lfoOn[LfoBottom]) lowEnd  += 12.0f * (cur.lfoDepth[LfoBottom] * lfoSmS[LfoBottom][(size_t) k] + cur.lfoCentre[LfoBottom]);
+                if (p.lfoOn[LfoTop])    highEnd += 12.0f * (cur.lfoDepth[LfoTop] * lfoSmS[LfoTop][(size_t) k] + cur.lfoCentre[LfoTop]);
+                pitchLfo = cur.lfoCentre[LfoPitch] + (v >= 0.0f ? v * highEnd : -v * lowEnd);
+            }
+            pitchLfoK[(size_t) k] = pitchLfo;
+            contRateMulK[(size_t) k] = p.pitchCont ? std::pow (2.0f, (pitchLfo + notePitch) / 12.0f) : 1.0f;
         }
-        pitchLfoNow = pitchLfo;
-        contRateMul = p.pitchCont ? std::pow (2.0f, (pitchLfo + notePitch) / 12.0f) : 1.0f;
 
         // ---- playhead
         const double L = (double) len;
@@ -601,6 +634,7 @@ private:
             playheadInit = true;
         }
         double speedX = cur.speed;
+        if (p.pitchMode == PitchTape) speedX *= std::pow (2.0, (double) notePitch / 12.0);   // notes slow the tape down too
         if (p.lfoOn[LfoPlayhead] && p.playheadMode == 0)
             speedX = speedX * std::pow (2.0, (double) (cur.lfoDepth[LfoPlayhead] * lfo[LfoPlayhead])) + cur.lfoCentre[LfoPlayhead];
         if (p.freeze || hold) speedX = 0.0;
@@ -608,8 +642,7 @@ private:
         playhead = std::fmod (playhead, L);
         if (playhead < 0.0) playhead += L;
         viewSpeedX.store ((float) speedX);
-        const double posLfoSec = (p.lfoOn[LfoPlayhead] && p.playheadMode == 1)
-                               ? (double) (cur.lfoPosDepth * lfo[LfoPlayhead] + cur.lfoPosCentre) : 0.0;
+        const bool posLfo = p.lfoOn[LfoPlayhead] && p.playheadMode == 1;
 
         // ---- where the loops sit
         const int nAct = juce::jlimit (1, kStreams, p.streams);
@@ -637,6 +670,7 @@ private:
                 const double anywhere = hash01 (p.locSeed, k, 14) * lenSec - playhead / fileSr;
                 off += (amount - 1.0) * (anywhere - off);
             }
+            const double posLfoSec = posLfo ? (double) (cur.lfoPosDepth * lfoSmS[LfoPlayhead][(size_t) k] + cur.lfoPosCentre) : 0.0;
             off = (off + sp.offset) * distScale + posLfoSec;
 
             // loop width: 0.5 = the streams' own sizes, lower toward a point, higher toward the whole sample
@@ -669,7 +703,21 @@ private:
             if (! st.offsetInit || snapped) { st.offsetSm = off; st.offsetInit = true; }
             else if (! hold) st.offsetSm += (off - st.offsetSm) * slideA;
             st.loopLen = juce::jlimit (16.0, L, juce::jmax (0.002, wRaw[k] * fitScale) * fileSr);
-            st.centre = playhead + st.offsetSm * fileSr;
+            const double follow = playhead + st.offsetSm * fileSr;
+            // per stream Freeze / Hold: the loop stays where it is in the sample
+            const bool frozen = p.frz[k] != FrzOff;
+            if (frozen && ! st.frozen) st.anchor = st.anchorInit ? st.centre : follow;
+            st.frozen = frozen;
+            st.anchorInit = true;
+            // freezing is immediate (the anchor is where the loop is); unfreezing slides back
+            const float fzA = snapped ? 1.0f : 1.0f - std::exp (-dt / 0.3f);
+            if (frozen) st.anchorMix = 1.0f;
+            else st.anchorMix -= st.anchorMix * fzA;
+            if (st.anchorMix < 1.0e-4f) st.anchorMix = 0.0f;
+            double diff = st.anchor - follow;
+            if (p.edges == EdgeWrap) { diff = std::fmod (diff, L); if (diff > L * 0.5) diff -= L; if (diff < -L * 0.5) diff += L; }
+            st.centre = follow + diff * st.anchorMix;
+            viewStreams[(size_t) k].frz.store (p.frz[k]);
         }
 
         // ---- motion: every stream rises and falls on its own
@@ -835,10 +883,17 @@ private:
             st.jitTotal = juce::jmin (1.0f, jitGlobal) + sp.jit;
             st.jumpSec  = (float) ((cur.jump + sp.jump) * fitScale);
             st.scanX    = hold ? 0.0f : cur.scan * sp.scan * st.scanMul + wSpd;
+            if (p.pitchMode == PitchTape)
+            {
+                // Tape: the stream reads its loop slower when it plays lower, like a slowed-down tape
+                const float ratio = std::pow (2.0f, (st.pitchNow + notePitch + pitchLfoK[(size_t) k]) / 12.0f);
+                st.scanX *= ratio;
+                if (p.tapeGrains) st.grainRate *= ratio;
+            }
             st.lvl = lvl;
 
             // reading point through the loop
-            if (! hold && st.loopLen > 1.0)
+            if (! hold && p.frz[k] != FrzHold && st.loopLen > 1.0)
             {
                 const double inc = (double) st.scanX * fileSr * dt / st.loopLen;
                 switch (p.scanShape)
@@ -862,7 +917,11 @@ private:
             }
             double start = st.centre - st.loopLen * 0.5;
             if (p.edges == EdgeClamp) start = juce::jlimit (0.0, juce::jmax (0.0, L - st.loopLen), start);
-            st.readPos = start + st.phase * st.loopLen;
+            const double scanned = start + st.phase * st.loopLen;
+            // Hold: the reading point stays exactly where it was
+            if (p.frz[k] == FrzHold) { if (! st.holding) { st.heldRead = st.holdInit ? st.readPos : scanned; st.holding = true; } st.readPos = st.heldRead; }
+            else { st.holding = false; st.readPos = scanned; }
+            st.holdInit = true;
 
             // start / stop
             const bool want = on && preGain > 0.0f;
@@ -948,7 +1007,7 @@ private:
         float st12 = st.pitchNow;
         if (cur.jitter > 1.0f) st12 += (nextRandF() * 2.0f - 1.0f) * (cur.jitter - 1.0f) * 12.0f;
         g.cont = p.pitchCont;
-        if (! g.cont) st12 += notePitch + pitchLfoNow;
+        if (! g.cont) st12 += notePitch + pitchLfoK[(size_t) k];
         g.rate = std::pow (2.0, st12 / 12.0) * fileSr / sr;
         g.pos = pos;
         g.len = juce::jmax (8, (int) (st.grainLen * sr));
@@ -1092,8 +1151,8 @@ private:
     float  noteTarget = 0.0f, notePitch = 0.0f, gateEnv = 0.0f;
 
     std::array<float, kLfos> lfoPhase {}, lfoSm {}, lfoHold {};
-    std::array<int, kLfos>   lfoShapeNow {};
-    float  pitchLfoNow = 0.0f, contRateMul = 1.0f;
+    std::array<std::array<float, kStreams>, kLfos> lfoPhaseS {}, lfoSmS {}, lfoHoldS {};
+    std::array<float, kStreams> pitchLfoK {}, contRateMulK {};
     float  hzHold = 0.0f, hzW = 0.0f, densHold = 0.0f, densW = 0.0f;
     double fitScale = 1.0, offRaw[kStreams] {}, wRaw[kStreams] {};
 

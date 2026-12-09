@@ -70,9 +70,18 @@ public:
     // XY pad: four corners, each a whole sound
     std::array<Sound, 4> corners;
     std::array<juce::String, 4> cornerNames;
+    std::array<bool, 4> cornerStored { false, false, false, false };
     void setCorner (int corner, const Sound&, const juce::String& name);
-    void resetCorner (int corner);
-    void padBack();                                // clear offsets: back to the blend
+    void storeCorner (int corner);                 // the sound playing now
+    void renameCorner (int corner, const juce::String&);
+    void clearCorners();
+    bool anyCornerStored() const;
+    juce::String cornerLabel (int corner) const;
+    void savePadSet (const juce::String& name);
+    void loadPadSet (int index);
+    int  currentUserBank = -1, currentUserCell = -1;  // the User cell the sound came from
+    void padBack();
+    int  findStart() const { for (int i = 0; i < numFactorySounds(); ++i) if (factoryCell (i).name == "Drift Slow Breath") return i; return 0; }                                // clear offsets: back to the blend
     bool padHasOffsets() const { return offsetsExist; }
     juce::String padReadout() const;
     std::array<float, 4> padWeights() const;
@@ -112,7 +121,7 @@ private:
     juce::AudioFormatManager formatManager;
     juce::StringArray soundIDs;
     shoals::Params params;
-    std::array<std::atomic<float>*, shoals::kStreams * 18> streamRaw {};
+    std::array<std::atomic<float>*, shoals::kStreams * 19> streamRaw {};
 
     std::vector<Sound> previousSound;
     std::vector<juce::String> previousName;

@@ -11,6 +11,11 @@ inline juce::String describe (juce::String id)
     if (id.startsWithChar ('s') && id.containsChar ('_') && id.substring (1, 2).containsOnly ("123456789"))
         id = id.fromFirstOccurrenceOf ("_", true, false);
 
+    // LFO per stream controls share one sentence: l2_phase -> lfo_phase
+    if (id.length() > 3 && id[0] == 'l' && juce::String ("1234").containsChar (id[1]) && id[2] == '_'
+        && (id.endsWith ("_phase") || id.endsWith ("_ratevar") || id.endsWith ("_mask")))
+        id = "lfo" + id.fromFirstOccurrenceOf ("_", true, false);
+
     static const std::map<juce::String, juce::String> d
     {
         // play
@@ -35,6 +40,8 @@ inline juce::String describe (juce::String id)
         { "density",   "At 0 each stream uses its own Density. Above 0, every stream uses this: how many of its grains overlap." },
         { "grainHz",   "At 0 each stream fires grains at its own speed. Above 0, every stream fires this many grains per second." },
         { "scan",      "How fast the reading points run through their loops, in times the sample's own speed. Multiplies every stream's own scan. 0 = stopped, left = backwards." },
+        { "pitchMode", "Warp: pitch and time are separate (granular). Tape: a stream played lower also reads its loop slower, like a slowed-down tape; notes slow the playhead too." },
+        { "tapeGrains", "With Tape: the grain clock (Own speed) follows the pitch too, so lower streams also fire fewer grains." },
         { "shape",     "Moves the grain window of every stream together, from soft (hann) toward percussive (perc)." },
         // stream
         { "_semi",     "This stream's pitch in semitones. Notes transpose every stream on top of this." },
@@ -50,6 +57,7 @@ inline juce::String describe (juce::String id)
         { "_vol",      "This stream's level." },
         { "_shape",    "This stream's grain window, from hann through gauss, triangle and trapezoid to perc." },
         { "_scan",     "This stream's scan speed through its loop, in times the sample's speed; Scan +/- multiplies it." },
+        { "_frz",      "Freeze: this stream's loop stays where it is in the sample while the playhead travels on. Hold: its reading point stops too, so it repeats one spot." },
         { "_level",    "This stream's fader, after everything else: in the mix and in its own output pair." },
         { "_mute",     "Silences this stream. It keeps moving underneath, so it comes back where it would be." },
         { "_solo",     "Plays only the soloed streams. Alt-click: solo this one alone." },
@@ -116,6 +124,9 @@ inline juce::String describe (juce::String id)
         { "l4_rate",   "How fast the high end drifts." },
         { "l4_depth",  "How far the high end drifts, in octaves." },
         { "l4_centre", "A fixed shift of the high end, in octaves. 0 = no effect." },
+        { "lfo_phase",   "Spreads this LFO over the streams: 0 = they all move together, 100 % = each one is further along the cycle." },
+        { "lfo_ratevar", "Gives each stream its own LFO speed (up to half faster or slower), so they drift apart over time." },
+        { "lfo_mask",    "Which streams this LFO moves." },
         { "lfoSmooth", "The time the LFO values glide. 0 = off." },
         // multichannel
         { "output",    "Output format: stereo, rings of speakers, Ambisonics (AmbiX), 5.1 to 9.1.6, mix + stream stems, or one stream per channel. Set the track's channel count to match." },

@@ -211,24 +211,98 @@ int main()
         check (r2.finite && r2.peak <= 1.0f, "clamp edges, full speed backwards: finite");
     }
 
-    // ---- the pad: corner A gives corner A's sound; the middle blends; Lock pitch keeps pitches
+    // ---- the pad: nothing happens before a STORE; then it morphs between the stored corners
     {
+        proc.chooseFactory (proc.findStart());
+        setP (proc, "glide", 0.0f);
+        setP (proc, "mRate", 1.0f);
+        setP (proc, "padX", 0.3f); setP (proc, "padY", 0.3f);
+        proc.updatePadNow();
+        check (std::abs (proc.getParam ("mRate") - 1.0f) < 0.001f && ! proc.anyCornerStored(), "pad: nothing stored, moving it changes nothing");
         setP (proc, "padX", 0.0f); setP (proc, "padY", 0.0f);
         proc.updatePadNow();
-        const auto& a = proc.corners[0];
-        check ((int) proc.getParam ("mType") == (int) a.at ("mType") && std::abs (proc.getParam ("s2_rate") - a.at ("s2_rate")) < 0.01f,
-               "pad in corner A plays corner A (" + proc.cornerNames[0] + ")");
+        proc.storeCorner (0);                     // A: motion rate 1
+        setP (proc, "mRate", 8.0f);
+        setP (proc, "s2_rate", 50.0f);
+        proc.storeCorner (3);                     // D: motion rate 8
+        setP (proc, "padX", 0.0f); setP (proc, "padY", 0.0f);
+        proc.updatePadNow();                      // (no move: stays)
+        setP (proc, "padX", 0.001f);
+        proc.updatePadNow();
+        check (std::abs (proc.getParam ("mRate") - 1.0f) < 0.05f, "pad near A plays what was stored in A (motion rate " + juce::String (proc.getParam ("mRate"), 2) + ")");
         setP (proc, "lockPitch", 1.0f);
         setP (proc, "s1_semi", 5.0f);
+        setP (proc, "padX", 1.0f); setP (proc, "padY", 1.0f);
+        proc.updatePadNow();
+        check (std::abs (proc.getParam ("mRate") - 8.0f) < 0.05f && std::abs (proc.getParam ("s2_rate") - 50.0f) < 0.5f, "pad in D plays what was stored in D");
         setP (proc, "padX", 0.5f); setP (proc, "padY", 0.5f);
         proc.updatePadNow();
         const float mid = proc.getParam ("mRate");
-        float lo = 1e9f, hi = -1e9f;
-        for (auto& c : proc.corners) { lo = juce::jmin (lo, c.at ("mRate")); hi = juce::jmax (hi, c.at ("mRate")); }
-        check (mid > lo && mid < hi, "pad in the middle blends between the corners (motion rate " + juce::String (mid, 2) + ")");
+        check (mid > 1.0f && mid < 8.0f, "pad in the middle morphs between the stored corners (motion rate " + juce::String (mid, 2) + ")");
         check ((int) proc.getParam ("s1_semi") == 5, "Lock pitch: the pad leaves the streams' pitch alone");
         setP (proc, "lockPitch", 0.0f);
+        proc.clearCorners();
+        setP (proc, "glide", 2.0f);
         render (proc, 1.0, 2);
+    }
+
+    // ---- per stream Freeze and Hold; Tape pitch mode; LFO phase spread
+    {
+        proc.chooseFactory (proc.findStart());
+        for (auto id : { "glide", "mvScan", "wSpeed", "wDens", "jitter", "jump" }) setP (proc, id, 0.0f);
+        setP (proc, "streams", 4.0f);
+        setP (proc, "speed", 60.0f);                  // the playhead travels
+        setP (proc, "s1_frz", (float) shoals::FrzFreeze);
+        setP (proc, "s2_frz", (float) shoals::FrzHold);
+        render (proc, 1.0, 2);
+        auto& v1 = proc.engine.viewStreams[0];
+        auto& v2 = proc.engine.viewStreams[1];
+        auto& v3 = proc.engine.viewStreams[2];
+        const float a1 = v1.loopStart.load(), a3 = v3.loopStart.load(), r2 = v2.read.load(), r1 = v1.read.load();
+        render (proc, 1.0, 2);
+        const float d1 = std::abs (v1.loopStart.load() - a1), d3 = std::abs (v3.loopStart.load() - a3);
+        check (d1 < 0.002f && d3 > 0.01f, "Freeze: stream 1's loop stays put (" + juce::String (d1, 4) + ") while stream 3 travels (" + juce::String (d3, 3) + ")");
+        check (std::abs (v2.read.load() - r2) < 1.0e-5f && std::abs (v1.read.load() - r1) > 1.0e-4f, "Hold: stream 2's reading point stands still; stream 1 still scans");
+        for (int k = 1; k <= 2; ++k) setP (proc, "s" + juce::String (k) + "_frz", 0.0f);
+        setP (proc, "speed", 0.0f);
+
+        // Tape: an octave down reads the loop at half speed
+        setP (proc, "s3_oct", -1.0f);
+        setP (proc, "pitchMode", (float) shoals::PitchWarp);
+        render (proc, 0.5, 2);
+        const float warpRatio = v3.scan.load() / juce::jmax (1.0e-6f, v1.scan.load()) * proc.getParam ("s1_scan") / juce::jmax (1.0e-6f, proc.getParam ("s3_scan"));
+        setP (proc, "pitchMode", (float) shoals::PitchTape);
+        render (proc, 0.5, 2);
+        const float tapeRatio = v3.scan.load() / juce::jmax (1.0e-6f, v1.scan.load()) * proc.getParam ("s1_scan") / juce::jmax (1.0e-6f, proc.getParam ("s3_scan"));
+        check (std::abs (warpRatio - 1.0f) < 0.02f && std::abs (tapeRatio - 0.5f) < 0.02f,
+               "Tape: an octave down scans at half speed (warp " + juce::String (warpRatio, 2) + ", tape " + juce::String (tapeRatio, 2) + ")");
+        const auto r = render (proc, 1.0, 2);
+        check (r.finite && sounding (r) == 2, "Tape mode sounds");
+        setP (proc, "pitchMode", 0.0f); setP (proc, "s3_oct", 0.0f);
+
+        // Playhead LFO in Pos mode: phase 0 moves the streams together, phase 100 % moves them apart
+        setP (proc, "l2_on", 1.0f); setP (proc, "phMode", 1.0f); setP (proc, "l2_posDepth", 0.5f); setP (proc, "l2_rate", 2.0f);
+        setP (proc, "fitSample", 0.0f);
+        auto spread = [&]
+        {
+            float lo = 1e9f, hi = -1e9f;
+            for (int i = 0; i < 12; ++i)
+            {
+                render (proc, 0.05, 2);
+                const float d = v2.loopStart.load() - v1.loopStart.load();
+                lo = juce::jmin (lo, d); hi = juce::jmax (hi, d);
+            }
+            return hi - lo;
+        };
+        setP (proc, "l2_phase", 0.0f);
+        render (proc, 0.3, 2);
+        const float together = spread();
+        setP (proc, "l2_phase", 100.0f);
+        render (proc, 0.3, 2);
+        const float apart = spread();
+        check (together < 0.002f && apart > 0.01f, "LFO phase: streams move together at 0 %, apart at 100 % (" + juce::String (together, 4) + " / " + juce::String (apart, 3) + ")");
+        setP (proc, "l2_on", 0.0f); setP (proc, "l2_phase", 0.0f); setP (proc, "fitSample", 1.0f);
+        setP (proc, "streams", 9.0f); setP (proc, "glide", 2.0f);
     }
 
     // ---- Fit to sample: a 0.6 s sample with a sound spread over seconds

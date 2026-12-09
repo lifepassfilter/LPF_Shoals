@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LPF_Shoals VERSION 0.1.4)
+project(LPF_Shoals VERSION 0.2.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

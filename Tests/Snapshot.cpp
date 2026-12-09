@@ -37,14 +37,16 @@ int main (int argc, char** argv)
     };
 
     run (6.0, 2);
-    const char* pages[] = { "1_streams", "2_perstream", "3_locations", "4_motion", "5_lfos", "6_space", "7_banks" };
-    for (int i = 0; i < 7; ++i) { content->showTab (i); run (0.5, 2); shot (pages[i]); }
+    proc.storeCorner (0); proc.setParam ("mRate", 6.0f); proc.storeCorner (3);
+    proc.setParam ("s2_frz", 1.0f); proc.setParam ("s4_mute", 1.0f); proc.setParam ("l1_on", 1.0f); proc.setParam ("l1_phase", 60.0f); proc.setParam ("l1_mask", 0x1F);
+    const char* pages[] = { "1_streams", "2_locations", "3_motion", "4_lfos", "5_space" };
+    for (int i = 0; i < 5; ++i) { content->showTab (i); run (0.5, 2); shot (pages[i]); }
     proc.setParam ("s3_mute", 1.0f); proc.setParam ("s6_solo", 1.0f); proc.setParam ("s7_solo", 1.0f);
     content->showTab (1); run (0.5, 2); shot ("2b_mutesolo");
     proc.setParam ("s3_mute", 0.0f); proc.setParam ("s6_solo", 0.0f); proc.setParam ("s7_solo", 0.0f);
     content->showStream (2); run (0.3, 2); shot ("1b_stream3");
     proc.setParam ("output", 17.0f); proc.setParam ("placeBy", 1.0f); proc.setParam ("height", 2.0f);
-    content->showTab (5); run (3.0, 12); shot ("6b_space_714");
+    content->showTab (4); run (3.0, 12); shot ("5b_space_714");
     proc.setParam ("output", 0.0f);
     for (int th = 1; th < 4; ++th) { settings->theme = th; settings->changed(); content->showTab (0); content->showStream (-1); run (0.3, 2); shot ("theme" + juce::String (th)); }
     settings->theme = 0; settings->changed();
