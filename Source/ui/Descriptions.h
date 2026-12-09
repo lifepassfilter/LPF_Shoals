@@ -51,6 +51,8 @@ inline juce::String describe (juce::String id)
         { "_shape",    "This stream's grain window, from hann through gauss, triangle and trapezoid to perc." },
         { "_scan",     "This stream's scan speed through its loop, in times the sample's speed; Scan +/- multiplies it." },
         { "_level",    "This stream's fader, after everything else: in the mix and in its own output pair." },
+        { "_mute",     "Silences this stream. It keeps moving underneath, so it comes back where it would be." },
+        { "_solo",     "Plays only the soloed streams. Alt-click: solo this one alone." },
         { "_az",       "With Place by: Each stream, where this stream is heard around you. 0 = front." },
         { "_el",       "With Place by: Each stream, how high this stream is heard. Above 0 = above ear level." },
         // per stream rows
@@ -129,7 +131,7 @@ inline juce::String describe (juce::String id)
         { "map",       "The map: the whole sample on top, then one lane per stream. Drag a loop to move it, an edge to resize it, double-click to reset. Alt-click changes the display rate." },
         { "space",     "Where each stream is heard. Stereo: pan, level (filled), motion (line) and what Couple and Rest leave (band). Other formats: the room seen from above." },
         { "pad",       "The XY pad: each corner holds a sound, the dot blends between them. Arrows move the dot (Shift for fine steps); 1 to 4 jump to a corner." },
-        { "bars",      "Nine bars, one per stream. Drag across to draw; Left and Right choose a stream, Up and Down change it." }
+        { "bars",      "Nine bars, one per stream. Drag across to draw; Left and Right choose a stream, Up and Down change it, M mutes it, S solos it." }
     };
     const auto it = d.find (id);
     return it != d.end() ? it->second : juce::String();

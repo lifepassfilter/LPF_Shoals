@@ -39,6 +39,9 @@ int main (int argc, char** argv)
     run (6.0, 2);
     const char* pages[] = { "1_streams", "2_perstream", "3_locations", "4_motion", "5_lfos", "6_space", "7_banks" };
     for (int i = 0; i < 7; ++i) { content->showTab (i); run (0.5, 2); shot (pages[i]); }
+    proc.setParam ("s3_mute", 1.0f); proc.setParam ("s6_solo", 1.0f); proc.setParam ("s7_solo", 1.0f);
+    content->showTab (1); run (0.5, 2); shot ("2b_mutesolo");
+    proc.setParam ("s3_mute", 0.0f); proc.setParam ("s6_solo", 0.0f); proc.setParam ("s7_solo", 0.0f);
     content->showStream (2); run (0.3, 2); shot ("1b_stream3");
     proc.setParam ("output", 17.0f); proc.setParam ("placeBy", 1.0f); proc.setParam ("height", 2.0f);
     content->showTab (5); run (3.0, 12); shot ("6b_space_714");

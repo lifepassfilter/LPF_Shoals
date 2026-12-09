@@ -146,9 +146,10 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
     const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
     const auto path = chamfer (r, 8.0f);
     const bool on = b.getToggleState() || down;
-    g.setColour (on ? t.value : (over ? t.line : t.panel2));
+    const auto onCol = b.getProperties().contains ("warnWhenOn") ? t.warn : t.value;
+    g.setColour (on ? onCol : (over ? t.line : t.panel2));
     g.fillPath (path);
-    g.setColour (on ? t.value : t.line);
+    g.setColour (on ? onCol : t.line);
     g.strokePath (path, juce::PathStrokeType (1.2f));
     if (b.hasKeyboardFocus (false)) focusRing (g, b.getLocalBounds().toFloat(), t);
 }
@@ -854,9 +855,11 @@ void MapView::paint (juce::Graphics& g)
         const auto lane = laneArea (k);
         const bool on = k < n;
         const auto col = streamColour (t, k);
-        g.setColour (on ? t.text : t.dim.withAlpha (0.5f));
+        const bool heard = proc.streamAudible (k);
+        g.setColour (! on ? t.dim.withAlpha (0.5f) : heard ? t.text : t.warn);
         g.setFont (displayFont (*this, 14.0f));
-        g.drawText (juce::String (k + 1), juce::Rectangle<float> (lanes.getX(), lane.getY(), 18.0f, lane.getHeight()), juce::Justification::centred);
+        g.drawText (on && ! heard ? juce::String ("M") : juce::String (k + 1),
+                    juce::Rectangle<float> (lanes.getX(), lane.getY(), 18.0f, lane.getHeight()), juce::Justification::centred);
         g.setColour (t.panel2);
         g.fillRect (lane);
         if (! on) continue;
@@ -1042,7 +1045,7 @@ void SpaceView::paintLanes (juce::Graphics& g, juce::Rectangle<float> r)
         g.drawVerticalLine ((int) lane.getCentreX(), lane.getY(), lane.getBottom());
         if (! on) continue;
         const auto& v = proc.engine.viewStreams[(size_t) k];
-        const auto col = streamColour (t, k);
+        const auto col = heard ? streamColour (t, k) : t.dim;
         juce::Graphics::ScopedSaveState clip (g);
         g.reduceClipRegion (lane.toNearestInt());
         const float pan = std::sin (juce::degreesToRadians (v.az.load()));
@@ -1262,6 +1265,16 @@ bool BarEditor::keyPressed (const juce::KeyPress& key)
         if (auto* prm = proc.apvts.getParameter (paramFor (selected))) nudge (prm->getDefaultValue(), true);
         return true;
     }
+    const auto ch = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
+    if (ch == 'm' || ch == 's')
+    {
+        const auto id = sId (selected, ch == 'm' ? "mute" : "solo");
+        const bool on = proc.getParam (id) < 0.5f;
+        proc.setParam (id, on ? 1.0f : 0.0f);
+        if (auto* c = findParentComponentOfClass<Content>())
+            c->announce ("Stream " + juce::String (selected + 1) + (ch == 'm' ? " mute " : " solo ") + (on ? "on" : "off"));
+        return true;
+    }
     return false;
 }
 
@@ -1287,7 +1300,9 @@ void BarEditor::paint (juce::Graphics& g)
         const float y = a.getBottom() - v * a.getHeight();
         auto bar = juce::Rectangle<float> (a.getX() + bw * (float) k + 4.0f, juce::jmin (y, zy), bw - 8.0f, std::abs (zy - y) + 1.0f);
         const auto col = streamColour (t, k);
-        g.setColour (k < n ? col.withAlpha (k == selected || k == hover ? 0.95f : 0.65f) : t.dim.withAlpha (0.3f));
+        const bool heard = proc.streamAudible (k);
+        g.setColour (k < n ? (heard ? col.withAlpha (k == selected || k == hover ? 0.95f : 0.65f) : t.dim.withAlpha (0.45f))
+                           : t.dim.withAlpha (0.3f));
         g.fillRect (bar);
         g.setColour (t.dim);
         g.setFont (displayFont (*this, 13.0f));
@@ -2006,6 +2021,40 @@ Content::Content (ShoalsProcessor& p, Settings& s)
         perS.addChildComponent (*wanderK[(size_t) r]);
     }
     rowBtns[0].setToggleState (true, juce::dontSendNotification);
+
+    // mute / solo under each bar
+    for (int k = 0; k < shoals::kStreams; ++k)
+    {
+        auto setupMS = [&] (juce::TextButton& b, const char* field, const juce::String& text, const juce::String& title)
+        {
+            b.setButtonText (text);
+            b.setClickingTogglesState (true);
+            b.setTitle (title);
+            b.setDescription (describe (sId (k, field)));
+            b.setWantsKeyboardFocus (true);
+            b.addMouseListener (this, false);
+            perS.addAndMakeVisible (b);
+            msAtt.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.apvts, sId (k, field), b));
+        };
+        setupMS (muteB[(size_t) k], "mute", "M", "Stream " + juce::String (k + 1) + " mute");
+        setupMS (soloB[(size_t) k], "solo", "S", "Stream " + juce::String (k + 1) + " solo");
+        muteB[(size_t) k].getProperties().set ("warnWhenOn", true);
+        soloB[(size_t) k].onClick = [this, k]
+        {
+            // Alt-click: this stream alone
+            if (juce::ModifierKeys::currentModifiers.isAltDown() && soloB[(size_t) k].getToggleState())
+                for (int i = 0; i < shoals::kStreams; ++i) if (i != k) proc.setParam (sId (i, "solo"), 0.0f);
+        };
+    }
+    clearMsBtn.setTitle ("Clear mute and solo");
+    clearMsBtn.setDescription ("Every stream plays again: clears all mutes and solos.");
+    clearMsBtn.setWantsKeyboardFocus (true);
+    clearMsBtn.onClick = [this]
+    {
+        for (int i = 0; i < shoals::kStreams; ++i) { proc.setParam (sId (i, "mute"), 0.0f); proc.setParam (sId (i, "solo"), 0.0f); }
+        announce ("Mute and solo cleared");
+    };
+    perS.addAndMakeVisible (clearMsBtn);
     wanderK[0]->setVisible (true);
 
     // ---- LOCATIONS
@@ -2409,7 +2458,15 @@ void Content::resized()
     {
         int rx = 160;
         for (auto& b : rowBtns) { b.setBounds (rx, 8, 104, 26); rx += 110; }
-        bars.setBounds (14, 44, page.getWidth() - 160, page.getHeight() - 56);
+        bars.setBounds (14, 44, page.getWidth() - 160, page.getHeight() - 90);
+        const float bw = (float) (bars.getWidth() - 16) / (float) shoals::kStreams;
+        for (int k = 0; k < shoals::kStreams; ++k)
+        {
+            const int cx = bars.getX() + 8 + (int) (bw * ((float) k + 0.5f));
+            muteB[(size_t) k].setBounds (cx - 42, bars.getBottom() + 4, 40, 26);
+            soloB[(size_t) k].setBounds (cx + 2, bars.getBottom() + 4, 40, 26);
+        }
+        clearMsBtn.setBounds (page.getWidth() - 136, page.getHeight() - 42, 112, 30);
         for (auto& w : wanderK) w->setBounds (page.getWidth() - 136, 60, 112, 100);
     }
     locS.setBounds (page);

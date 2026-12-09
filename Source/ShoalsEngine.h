@@ -152,6 +152,7 @@ struct Params
     int   playheadMode = 0;               // 0 Speed, 1 Pos
     float lfoSmooth = 0.0f;
     float levelDb[kStreams] {};
+    bool  mute[kStreams] {}, solo[kStreams] {};
     float az[kStreams] {}, el[kStreams] {};
     int   output = 0, placeBy = PlaceSpread, height = HFlat;
     float spWidth = 1.0f, scatter = 0.0f, rotate = 0.0f;
@@ -404,7 +405,7 @@ private:
         float  gain = 0.0f, gainPrev = 0.0f;
         float  grainRate = 10.0f, grainLen = 0.2f, jitTotal = 0.0f, jumpSec = 0.0f, scanX = 0.0f;
         float  toneNow = 0.0f, pitchNow = 0.0f, shapeNow = 0.0f, scanMul = 1.0f, densMul = 1.0f;
-        float  azNow = 0.0f, elNow = 0.0f;
+        float  azNow = 0.0f, elNow = 0.0f, msGain = 1.0f;
         Noise  wn[4];                 // wander: tone, volume, density, speed
         Noise  drift;
     };
@@ -791,6 +792,10 @@ private:
         }
 
         // ---- per stream values for this tick
+        bool audible[kStreams], anySolo = false;
+        for (int k = 0; k < nAct; ++k) anySolo = anySolo || p.solo[k];
+        for (int k = 0; k < kStreams; ++k) audible[k] = anySolo ? p.solo[k] : ! p.mute[k];
+        const float msA = 1.0f - std::exp (-dt / 0.012f);
         const float jitGlobal = cur.jitter;
         float scanMin = 1.0e9f, scanMax = -1.0e9f;
         for (int k = 0; k < kStreams; ++k)
@@ -811,7 +816,11 @@ private:
             if (cur.mvVol < 0.0f) motionGain *= st.restGain;
             const float lev = p.levelDb[k] <= -59.9f ? 0.0f : juce::Decibels::decibelsToGain (p.levelDb[k]);
             st.gainPrev = st.gain;
-            st.gain = on ? juce::jlimit (0.0f, 1.5f, sp.vol + wVol) * juce::jmax (0.0f, motionGain) * lev : 0.0f;
+            // mute / solo: a quick fade, and the stream keeps running underneath so it comes back in place
+            st.msGain += ((audible[k] ? 1.0f : 0.0f) - st.msGain) * msA;
+            if (st.msGain < 1.0e-4f) st.msGain = 0.0f;
+            const float preGain = on ? juce::jlimit (0.0f, 1.5f, sp.vol + wVol) * juce::jmax (0.0f, motionGain) * lev : 0.0f;
+            st.gain = preGain * st.msGain;
 
             st.scanMul = std::pow (2.0f, cur.mvScan * (2.0f * lvl - 1.0f));
             st.densMul = std::pow (2.0f, 1.5f * cur.mvDens * (2.0f * lvl - 1.0f)) * wDens;
@@ -856,7 +865,7 @@ private:
             st.readPos = start + st.phase * st.loopLen;
 
             // start / stop
-            const bool want = on && st.gain > 0.0f;
+            const bool want = on && preGain > 0.0f;
             if (want && ! st.running) { st.running = true; st.clock = nextRand(); st.nextAt = 1.0; }
             if (! want && st.running && st.gain <= 0.0f && st.gainPrev <= 0.0f) st.running = false;
 

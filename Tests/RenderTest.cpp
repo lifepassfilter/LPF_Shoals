@@ -161,6 +161,20 @@ int main()
         for (int c = 2; c < 20; ++c) if ((c < 6 || c > 7) && r.rms[(size_t) c] > 1e-6) onlyThree = false;
         check (onlyThree && r.rms[0] > 1e-4, "stems: stream 3 alone on 7-8, and in the mix on 1-2");
         for (int k = 1; k <= 9; ++k) setP (proc, "s" + juce::String (k) + "_level", 0.0f);
+
+        // solo: only stream 5 (pair 11-12); then mute stream 5 with no solo: its pair goes quiet, the others play
+        setP (proc, "s5_solo", 1.0f);
+        render (proc, 0.3, 20);
+        auto rs = render (proc, 3.0, 20);
+        bool onlyFive = rs.rms[10] > 1e-4 && rs.rms[11] > 1e-4;
+        for (int c = 2; c < 20; ++c) if ((c < 10 || c > 11) && rs.rms[(size_t) c] > 1e-6) onlyFive = false;
+        check (onlyFive, "solo: stream 5 alone on 11-12");
+        setP (proc, "s5_solo", 0.0f);
+        setP (proc, "s5_mute", 1.0f);
+        render (proc, 0.3, 20);
+        auto rm = render (proc, 3.0, 20);
+        check (rm.rms[10] < 1e-6 && rm.rms[11] < 1e-6 && sounding (rm) >= 10, "mute: stream 5 silent, the others play");
+        setP (proc, "s5_mute", 0.0f);
         setP (proc, "output", 0.0f);
     }
 

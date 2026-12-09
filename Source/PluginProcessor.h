@@ -88,6 +88,7 @@ public:
     bool canUndoLoops() const { return ! loopUndo.empty(); }
     void setParam (const juce::String& id, float realValue, bool gesture = true);
     float getParam (const juce::String& id) const;
+    bool  streamAudible (int k) const;           // after mute / solo
 
     // MIDI learn
     void startMidiLearn (const juce::String& paramID);
@@ -111,7 +112,7 @@ private:
     juce::AudioFormatManager formatManager;
     juce::StringArray soundIDs;
     shoals::Params params;
-    std::array<std::atomic<float>*, shoals::kStreams * 16> streamRaw {};
+    std::array<std::atomic<float>*, shoals::kStreams * 18> streamRaw {};
 
     std::vector<Sound> previousSound;
     std::vector<juce::String> previousName;

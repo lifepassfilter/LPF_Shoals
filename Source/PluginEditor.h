@@ -455,6 +455,9 @@ private:
     BarEditor bars;
     std::array<juce::TextButton, 4> rowBtns;
     std::array<std::unique_ptr<Knob>, 4> wanderK;
+    std::array<juce::TextButton, shoals::kStreams> muteB, soloB;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> msAtt;
+    juce::TextButton clearMsBtn { "CLEAR M / S" };
     Section locS { "03", "LOCATIONS", 6, 104, 96 };
     Section motionS { "04", "MOTION", 9, 96, 96 };
     Section lfoS { "05", "LFOS", 1, 100, 96 };

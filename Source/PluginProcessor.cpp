@@ -59,7 +59,7 @@ namespace
                                   "freezeAll", "fitSample", "output", "placeBy", "height", "spWidth", "scatter", "rotate",
                                   "frontCentre", "useCentre", "lfe" };
             for (int k = 1; k <= kStreams; ++k)
-                for (auto f : { "level", "az", "el" }) a.add ("s" + juce::String (k) + "_" + f);
+                for (auto f : { "level", "az", "el", "mute", "solo" }) a.add ("s" + juce::String (k) + "_" + f);
             return a;
         }();
         return ids;
@@ -199,6 +199,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShoalsProcessor::createLayou
         add (new APF (pid (id + "az"), n + "Direction", NR (-180.0f, 180.0f, 0.1f),
                       Spatial::defaultSoundAz (k - 1, kStreams), degAttr()));
         add (new APF (pid (id + "el"), n + "Height", NR (-90.0f, 90.0f, 0.1f), 0.0f, degAttr()));
+        add (new APB (pid (id + "mute"), n + "Mute", false));
+        add (new APB (pid (id + "solo"), n + "Solo", false));
     }
 
     // Space: multichannel (kept with the session, never in sounds)
@@ -326,6 +328,7 @@ void ShoalsProcessor::readParams (Params& p) const
         s.semi = v(); s.oct = v(); s.cents = v(); s.rate = v(); s.dens = v(); s.jit = v(); s.jump = v();
         s.width = v(); s.offset = v(); s.tone = v(); s.vol = v(); s.shape = v(); s.scan = v();
         p.levelDb[k] = v(); p.az[k] = v(); p.el[k] = v();
+        p.mute[k] = v() > 0.5f; p.solo[k] = v() > 0.5f;
     }
 
     p.drone = b ("drone"); p.freeze = b ("freeze"); p.freezeAll = b ("freezeAll");
@@ -347,7 +350,7 @@ void ShoalsProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (streamRaw[0] == nullptr)
     {
         static const char* fields[] = { "semi", "oct", "cents", "rate", "dens", "jit", "jump", "width", "offset",
-                                        "tone", "vol", "shape", "scan", "level", "az", "el" };
+                                        "tone", "vol", "shape", "scan", "level", "az", "el", "mute", "solo" };
         int idx = 0;
         for (int k = 1; k <= kStreams; ++k)
             for (auto fld : fields) streamRaw[(size_t) idx++] = apvts.getRawParameterValue ("s" + juce::String (k) + "_" + fld);
@@ -559,6 +562,15 @@ juce::String ShoalsProcessor::padReadout() const
 //==============================================================================
 // Actions
 //==============================================================================
+bool ShoalsProcessor::streamAudible (int k) const
+{
+    bool anySolo = false;
+    const int n = (int) getParam ("streams");
+    for (int i = 0; i < n; ++i) anySolo = anySolo || getParam ("s" + juce::String (i + 1) + "_solo") > 0.5f;
+    const auto id = "s" + juce::String (k + 1) + "_";
+    return anySolo ? getParam (id + "solo") > 0.5f : getParam (id + "mute") < 0.5f;
+}
+
 float ShoalsProcessor::getParam (const juce::String& id) const
 {
     if (auto* v = apvts.getRawParameterValue (id)) return v->load();
